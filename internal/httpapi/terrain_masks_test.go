@@ -18,7 +18,7 @@ import (
 )
 
 func TestTerrainMaskBatchRequiresLiveBoundSessionAndValidBytes(t *testing.T) {
-	for _, mode := range []string{"ok", "wrong-session", "missing-cookie", "bad-origin", "revoked-during-read", "wrong-sha", "backend-reject"} {
+	for _, mode := range []string{"ok", "wrong-session", "missing-cookie", "bad-origin", "revoked-during-read", "wrong-sha", "backend-reject", "duplicate"} {
 		t.Run(mode, func(t *testing.T) {
 			s := testServer(t)
 			record, err := s.sessions.Create("matt", "cred", "phone")
@@ -62,6 +62,9 @@ func TestTerrainMaskBatchRequiresLiveBoundSessionAndValidBytes(t *testing.T) {
 				return right, nil
 			}
 			body := `{"attachmentId":"attachment","mapId":"World","viewportRevision":1,"cells":[{"x":1,"y":2,"maskAssetKey":"` + key + `"}]}`
+			if mode == "duplicate" {
+				body = `{"attachmentId":"attachment","mapId":"World","viewportRevision":1,"cells":[{"x":1,"y":2,"maskAssetKey":"` + key + `"},{"x":1,"y":2,"maskAssetKey":"` + key + `"}]}`
+			}
 			req := httptest.NewRequest(http.MethodPost, "/play/terrain-masks", strings.NewReader(body))
 			req.Header.Set("Origin", config.DefaultPublicOrigin)
 			if mode == "bad-origin" {
@@ -80,6 +83,8 @@ func TestTerrainMaskBatchRequiresLiveBoundSessionAndValidBytes(t *testing.T) {
 				want = http.StatusUnauthorized
 			case "wrong-sha":
 				want = http.StatusBadGateway
+			case "duplicate":
+				want = http.StatusBadRequest
 			}
 			if rec.Code != want {
 				t.Fatalf("got %d want %d body %s", rec.Code, want, rec.Body.String())

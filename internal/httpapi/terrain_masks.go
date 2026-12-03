@@ -71,11 +71,13 @@ func (s *Server) terrainMasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	requested := make(map[string]bool)
+	bindings := make(map[terrainCell]bool)
 	for _, cell := range batch.Cells {
-		if !terrainMaskKey.MatchString(cell.MaskAssetKey) {
+		if bindings[cell] || !terrainMaskKey.MatchString(cell.MaskAssetKey) {
 			writeError(w, http.StatusBadRequest, "invalid terrain request")
 			return
 		}
+		bindings[cell] = true
 		requested[cell.MaskAssetKey] = true
 	}
 	if !s.ownsAttachment(batch.AttachmentID, record.ID) {
