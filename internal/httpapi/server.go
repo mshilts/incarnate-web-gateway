@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mshilts/incarnate-web-gateway/internal/audit"
@@ -37,15 +38,18 @@ const (
 )
 
 type Server struct {
-	cfg       config.Config
-	origins   config.OriginAllowlist
-	passkeys  passkeys.Service
-	java      javawire.Client
-	sessions  *session.Store
-	authLimit *ratelimit.Limiter
-	audit     audit.Logger
-	proxies   []netip.Prefix
-	publicURL *url.URL
+	cfg             config.Config
+	origins         config.OriginAllowlist
+	passkeys        passkeys.Service
+	java            javawire.Client
+	sessions        *session.Store
+	authLimit       *ratelimit.Limiter
+	audit           audit.Logger
+	proxies         []netip.Prefix
+	publicURL       *url.URL
+	attachmentMu    sync.RWMutex
+	attachments     map[string]string
+	terrainRequests chan struct{}
 
 	browserWebSocketPingInterval time.Duration
 	browserWebSocketPingTimeout  time.Duration
@@ -100,15 +104,17 @@ func NewServer(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		}
 	}
 	return &Server{
-		cfg:       cfg,
-		origins:   origins,
-		passkeys:  passkeyService,
-		java:      javaClient,
-		sessions:  session.NewStore(cfg.SessionTTL, cfg.SessionIdleTTL),
-		authLimit: ratelimit.New(20, time.Minute),
-		audit:     audit.New(logger),
-		proxies:   proxies,
-		publicURL: publicURL,
+		cfg:             cfg,
+		origins:         origins,
+		passkeys:        passkeyService,
+		java:            javaClient,
+		sessions:        session.NewStore(cfg.SessionTTL, cfg.SessionIdleTTL),
+		authLimit:       ratelimit.New(20, time.Minute),
+		audit:           audit.New(logger),
+		proxies:         proxies,
+		publicURL:       publicURL,
+		attachments:     make(map[string]string),
+		terrainRequests: make(chan struct{}, 8),
 
 		browserWebSocketPingInterval: defaultBrowserWebSocketPingInterval,
 		browserWebSocketPingTimeout:  defaultBrowserWebSocketPingTimeout,
@@ -131,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /auth/passkey/signup/verify", s.authPreflight)
 	mux.HandleFunc("POST /auth/passkey/signup/verify", s.signupVerify)
 	mux.HandleFunc("GET /play/ws", s.playWS)
+	mux.HandleFunc("POST /play/terrain-masks", s.terrainMasks)
 	if s.cfg.PlayStaticDir != "" {
 		mux.HandleFunc("GET /play", s.playStaticRedirect)
 		mux.Handle("GET /play/", http.StripPrefix("/play/", http.FileServer(http.Dir(s.cfg.PlayStaticDir))))
@@ -442,7 +449,12 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "websocket upgrade must not include a request body")
 		return
 	}
-	javaConn, javaReader, _, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, record.ExpiresAt)
+	attachmentID, err := randomAttachmentID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "attachment creation failed")
+		return
+	}
+	javaConn, javaReader, _, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, attachmentID, record.ExpiresAt)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "java session rejected")
 		return
@@ -456,6 +468,14 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer wsConn.Close(websocket.StatusInternalError, "proxy closed")
+	s.attachmentMu.Lock()
+	s.attachments[attachmentID] = record.ID
+	s.attachmentMu.Unlock()
+	defer func() {
+		s.attachmentMu.Lock()
+		delete(s.attachments, attachmentID)
+		s.attachmentMu.Unlock()
+	}()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	errc := make(chan error, 3)

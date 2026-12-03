@@ -184,7 +184,7 @@ func (c Client) UpdateCounter(ctx context.Context, account, credentialID string,
 	return result, nil
 }
 
-func (c Client) BeginSession(ctx context.Context, account, credentialID, credentialLabel, sessionID string, expiresAt time.Time) (net.Conn, *bufio.Reader, SessionResult, error) {
+func (c Client) BeginSession(ctx context.Context, account, credentialID, credentialLabel, sessionID, attachmentID string, expiresAt time.Time) (net.Conn, *bufio.Reader, SessionResult, error) {
 	conn, reader, err := c.open(ctx)
 	if err != nil {
 		return nil, nil, SessionResult{}, err
@@ -196,13 +196,14 @@ func (c Client) BeginSession(ctx context.Context, account, credentialID, credent
 		}
 	}()
 	payload := map[string]any{
-		"type":             "gateway_session_begin",
-		"account":          account,
-		"credentialId":     credentialID,
-		"credentialLabel":  credentialLabel,
-		"gatewaySessionId": sessionID,
-		"clientKind":       "browser",
-		"expiresAt":        expiresAt.UnixMilli(),
+		"type":                "gateway_session_begin",
+		"account":             account,
+		"credentialId":        credentialID,
+		"credentialLabel":     credentialLabel,
+		"gatewaySessionId":    sessionID,
+		"gatewayAttachmentId": attachmentID,
+		"clientKind":          "browser",
+		"expiresAt":           expiresAt.UnixMilli(),
 	}
 	var result SessionResult
 	if err := c.writeSigned(conn, payload); err != nil {
@@ -343,4 +344,27 @@ func DecodeBase64URL(value string) ([]byte, error) {
 
 func EncodeBase64URL(value []byte) string {
 	return base64.RawURLEncoding.EncodeToString(value)
+}
+
+type TerrainMaskFile struct {
+	MaskAssetKey string `json:"maskAssetKey"`
+	SHA256       string `json:"sha256"`
+	Data         string `json:"data"`
+}
+type TerrainMaskResult struct {
+	AttachmentID     string            `json:"gatewayAttachmentId"`
+	MapID            string            `json:"mapId"`
+	ViewportRevision int64             `json:"viewportRevision"`
+	Files            []TerrainMaskFile `json:"files"`
+}
+
+func (c Client) TerrainMaskBatch(ctx context.Context, account, sessionID, attachmentID, mapID string, revision int64, cells any) (TerrainMaskResult, error) {
+	// The batch has its own strict bound; do not raise normal gameplay frame limits.
+	c.MaxLine = 1 << 20
+	var result TerrainMaskResult
+	err := c.roundTrip(ctx, map[string]any{
+		"type": "gateway_terrain_mask_batch", "account": account, "gatewaySessionId": sessionID,
+		"gatewayAttachmentId": attachmentID, "mapId": mapID, "viewportRevision": revision, "cells": cells,
+	}, "gateway_terrain_mask_result", &result)
+	return result, err
 }
