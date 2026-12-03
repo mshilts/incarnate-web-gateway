@@ -111,6 +111,24 @@ func TestTerrainBatchJavaAuthorizationIntegration(t *testing.T) {
 	if err != nil || len(decoded) == 0 {
 		t.Fatal("positive response missing bytes")
 	}
+	// A concurrent catalog write must wait for authorized socket egress.
+	// The fixture performs a no-op UPDATE so the next case sees unchanged data.
+	control("ARM", "OK")
+	editRead := make(chan *httptest.ResponseRecorder, 1)
+	go func() { editRead <- request() }()
+	control("WAIT_STARTED", "STARTED")
+	control("START_EDIT", "OK")
+	control("EXPECT_EDIT_BLOCKED", "BLOCKED")
+	control("RELEASE", "OK")
+	select {
+	case response := <-editRead:
+		if response.Code != http.StatusOK {
+			t.Fatalf("concurrent edit response status %d: %s", response.Code, response.Body.String())
+		}
+	case <-ctx.Done():
+		t.Fatal("authorized concurrent edit request did not finish")
+	}
+	control("WAIT_EDIT", "DONE")
 	// Arm a fresh uncached object read, revoke the credential only after the
 	// reader has started, then ensure the eventual response contains no artwork.
 	control("ARM", "OK")
