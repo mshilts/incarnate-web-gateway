@@ -197,7 +197,7 @@ func (s *Server) contentSecurityPolicy() string {
 		}
 	}
 	assetOrigins := joinCSPOrigins(s.cfg.AssetOrigins)
-	imgSrc := "'self' data:"
+	imgSrc := "'self' data: blob:"
 	if assetOrigins != "" {
 		imgSrc += " " + assetOrigins
 		connectSrc += " " + assetOrigins

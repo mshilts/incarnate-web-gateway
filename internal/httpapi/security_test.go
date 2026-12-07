@@ -228,7 +228,7 @@ func TestSecurityHTTPCSPAllowsConfiguredAssetOriginsOnlyForAssets(t *testing.T) 
 
 	csp := rec.Header().Get("Content-Security-Policy")
 	for _, directive := range []string{
-		"img-src 'self' data: https://inc-realm.com",
+		"img-src 'self' data: blob: https://inc-realm.com",
 		"connect-src 'self' https://play.inc-realm.com wss://play.inc-realm.com https://inc-realm.com",
 	} {
 		if !strings.Contains(csp, directive) {
@@ -237,6 +237,11 @@ func TestSecurityHTTPCSPAllowsConfiguredAssetOriginsOnlyForAssets(t *testing.T) 
 	}
 	if !strings.Contains(csp, "script-src 'self';") {
 		t.Fatalf("Content-Security-Policy = %q, script-src should stay self-only", csp)
+	}
+	for _, directive := range strings.Split(csp, ";") {
+		if strings.HasPrefix(strings.TrimSpace(directive), "script-src ") && strings.Contains(directive, "blob:") {
+			t.Fatalf("Content-Security-Policy = %q, blob: must not be allowed for scripts", csp)
+		}
 	}
 	if strings.Count(csp, "https://inc-realm.com") != 2 {
 		t.Fatalf("Content-Security-Policy = %q, expected deduped asset origin in img/connect only", csp)
