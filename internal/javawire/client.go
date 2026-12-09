@@ -345,26 +345,3 @@ func DecodeBase64URL(value string) ([]byte, error) {
 func EncodeBase64URL(value []byte) string {
 	return base64.RawURLEncoding.EncodeToString(value)
 }
-
-type TerrainMaskFile struct {
-	MaskAssetKey string `json:"maskAssetKey"`
-	SHA256       string `json:"sha256"`
-	Data         string `json:"data"`
-}
-type TerrainMaskResult struct {
-	AttachmentID     string            `json:"gatewayAttachmentId"`
-	MapID            string            `json:"mapId"`
-	ViewportRevision int64             `json:"viewportRevision"`
-	Files            []TerrainMaskFile `json:"files"`
-}
-
-func (c Client) TerrainMaskBatch(ctx context.Context, account, sessionID, attachmentID, mapID string, revision int64, cells any) (TerrainMaskResult, error) {
-	// The batch has its own strict bound; do not raise normal gameplay frame limits.
-	c.MaxLine = 1 << 20
-	var result TerrainMaskResult
-	err := c.roundTrip(ctx, map[string]any{
-		"type": "gateway_terrain_mask_batch", "account": account, "gatewaySessionId": sessionID,
-		"gatewayAttachmentId": attachmentID, "mapId": mapID, "viewportRevision": revision, "cells": cells,
-	}, "gateway_terrain_mask_result", &result)
-	return result, err
-}

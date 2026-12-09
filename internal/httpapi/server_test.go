@@ -63,6 +63,15 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestTerrainMaskDeliveryRouteIsRemoved(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/play/terrain-masks", strings.NewReader(`{"cells":[]}`))
+	rec := httptest.NewRecorder()
+	testServer(t).Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
+
 func TestHTTPServerUsesConfiguredHeaderLimit(t *testing.T) {
 	server := testServer(t).HTTPServer()
 	if server.MaxHeaderBytes != 1024 {
