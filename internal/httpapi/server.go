@@ -89,15 +89,6 @@ func NewServer(cfg config.Config, logger *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.PlayStaticDir != "" {
-		info, err := os.Stat(cfg.PlayStaticDir)
-		if err != nil {
-			return nil, fmt.Errorf("stat play static dir: %w", err)
-		}
-		if !info.IsDir() {
-			return nil, errors.New("play static dir must be a directory")
-		}
-	}
 	return &Server{
 		cfg:                          cfg,
 		origins:                      origins,
@@ -129,10 +120,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /auth/passkey/signup/verify", s.authPreflight)
 	mux.HandleFunc("POST /auth/passkey/signup/verify", s.signupVerify)
 	mux.HandleFunc("GET /play/ws", s.playWS)
-	if s.cfg.PlayStaticDir != "" {
-		mux.HandleFunc("GET /play", s.playStaticRedirect)
-		mux.Handle("GET /play/", http.StripPrefix("/play/", http.FileServer(http.Dir(s.cfg.PlayStaticDir))))
-	}
 	return s.browserHardening(http.MaxBytesHandler(mux, s.cfg.MaxBodyBytes))
 }
 
@@ -491,10 +478,6 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Event(r.Context(), "play_ws_proxy_closed", "error", err.Error())
 	_ = wsConn.Close(websocket.StatusPolicyViolation, "proxy violation")
-}
-
-func (s *Server) playStaticRedirect(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/play/", http.StatusMovedPermanently)
 }
 
 func (s *Server) requireOrigin(w http.ResponseWriter, r *http.Request) bool {

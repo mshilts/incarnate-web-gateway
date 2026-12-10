@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,79 +78,16 @@ func TestHTTPServerUsesConfiguredHeaderLimit(t *testing.T) {
 	}
 }
 
-func TestPlayStaticServesConfiguredDirectory(t *testing.T) {
-	staticDir := t.TempDir()
-	if err := os.WriteFile(staticDir+"/index.html", []byte("<!doctype html><title>Incarnate</title>"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	cfg := testConfig()
-	cfg.PlayStaticDir = staticDir
-	server, err := NewServer(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/play/", nil)
-	rec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "Incarnate") {
-		t.Fatalf("body = %q", rec.Body.String())
-	}
-}
-
-func TestPlayStaticServesPackagedGameAssets(t *testing.T) {
-	staticDir := t.TempDir()
-	if err := os.MkdirAll(staticDir+"/game-assets", 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(staticDir+"/game-assets/tile-manifest.json", []byte(`{"black":{"tileName":"black"}}`), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	cfg := testConfig()
-	cfg.PlayStaticDir = staticDir
-	server, err := NewServer(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/play/game-assets/tile-manifest.json", nil)
-	rec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), `"black"`) {
-		t.Fatalf("body = %q", rec.Body.String())
-	}
-}
-
-func TestPlayStaticRedirectsBarePlayPath(t *testing.T) {
-	cfg := testConfig()
-	cfg.PlayStaticDir = t.TempDir()
-	server, err := NewServer(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/play", nil)
-	rec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusMovedPermanently {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if got := rec.Header().Get("Location"); got != "/play/" {
-		t.Fatalf("Location = %q", got)
-	}
-}
-
-func TestPlayStaticDirMustExist(t *testing.T) {
-	cfg := testConfig()
-	cfg.PlayStaticDir = t.TempDir() + "/missing"
-	if _, err := NewServer(cfg, nil); err == nil {
-		t.Fatal("NewServer accepted missing PlayStaticDir")
+func TestGatewayDoesNotServeBrowserStaticRoutes(t *testing.T) {
+	for _, path := range []string{"/play", "/play/", "/play/index.html", "/play/game-assets/tile-manifest.json"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			testServer(t).Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+			}
+		})
 	}
 }
 

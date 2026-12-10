@@ -18,7 +18,6 @@ config parser.
 | `INCARNATE_GATEWAY_HMAC_SECRET` | empty | Inline gateway-to-Java HMAC secret for local development. |
 | `INCARNATE_GATEWAY_HMAC_SECRET_FILE` | empty | File containing the gateway-to-Java HMAC secret. |
 | `INCARNATE_GATEWAY_SESSION_SECRET_FILE` | empty | Reserved for encrypted/signed session material. |
-| `INCARNATE_GATEWAY_PLAY_STATIC_DIR` | empty | Directory served as the browser client static app under `/play/`. |
 | `INCARNATE_GATEWAY_ALLOW_LOCAL_ACCOUNT_PAIRING` | `false` | Local-dev-only escape hatch for `pairingToken=account:<name>`. Keep false in production. |
 | `INCARNATE_GATEWAY_LOG_LEVEL` | `info` | Logging level hook. |
 | `INCARNATE_GATEWAY_SESSION_COOKIE_NAME` | `incarnate_gateway_session` | Browser session cookie name. |
@@ -91,24 +90,13 @@ one current secret from `INCARNATE_GATEWAY_HMAC_SECRET` or
 `INCARNATE_GATEWAY_HMAC_SECRET_FILE`; add previous-secret gateway support before
 rotating production traffic without a restart window.
 
-## Browser Client Static App
+## Browser Client Hosting
 
-Set `INCARNATE_GATEWAY_PLAY_STATIC_DIR` to the built browser client directory.
-When configured, the gateway serves that directory under `/play/` and redirects
-`/play` to `/play/`. When unset, the gateway does not serve static browser
-assets.
-
-The static directory must exist at gateway startup. Keep it root-owned or owned
-by the deploy user, and readable by the `incarnate-gateway` service account.
-
-Example:
-
-```text
-INCARNATE_GATEWAY_PLAY_STATIC_DIR=/srv/incarnate/browser-client
-```
-
-`/play/ws` remains the authenticated WebSocket route and is not served from the
-static directory.
+Host the browser client and its assets through the site's CDN. This gateway
+handles the passkey auth API and authenticated `/play/ws` connection; it does
+not serve browser files. Keep the browser origin in
+`INCARNATE_GATEWAY_ALLOWED_ORIGINS` and allow CDN asset origins through
+`INCARNATE_GATEWAY_ASSET_ORIGINS` when needed.
 
 ## Local Incarnate Test Environment
 
@@ -128,7 +116,6 @@ INCARNATE_GATEWAY_JAVA_HOST=127.0.0.1
 INCARNATE_GATEWAY_JAVA_PORT=8083
 INCARNATE_GATEWAY_ID=dev-play-gateway-1
 INCARNATE_GATEWAY_HMAC_SECRET=<same-32-byte-or-longer-secret-as-java>
-INCARNATE_GATEWAY_PLAY_STATIC_DIR=/path/to/incarnate/apps/browser-client/dist
 INCARNATE_GATEWAY_ALLOW_LOCAL_ACCOUNT_PAIRING=true
 ```
 

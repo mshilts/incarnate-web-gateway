@@ -7,8 +7,8 @@ the private Java AI socket on the game VM.
 Status: production-readiness implementation slice. It compiles, has focused
 security-oriented unit tests, implements WebAuthn login/registration ceremony
 state, signs Java gateway-control commands, issues server-side session cookies,
-serves the browser client under `/play/`, and proxies authenticated browser
-WebSockets to the private Java AI socket.
+and proxies authenticated browser WebSockets to the private Java AI socket.
+The browser client and its assets are hosted separately.
 
 ## Why This Exists
 
@@ -127,7 +127,6 @@ INCARNATE_GATEWAY_ID=prod-play-gateway-1
 INCARNATE_GATEWAY_HMAC_SECRET=change-me-at-least-32-bytes-long
 INCARNATE_GATEWAY_HMAC_SECRET_FILE=/etc/incarnate/web-gateway.hmac
 INCARNATE_GATEWAY_SESSION_SECRET_FILE=/etc/incarnate/web-gateway.session
-INCARNATE_GATEWAY_PLAY_STATIC_DIR=/srv/incarnate/browser-client
 INCARNATE_GATEWAY_ALLOW_LOCAL_ACCOUNT_PAIRING=false
 INCARNATE_GATEWAY_COOKIE_SECURE=true
 INCARNATE_GATEWAY_JAVA_TIMEOUT=10s
@@ -152,15 +151,13 @@ See [docs/configuration.md](docs/configuration.md) for the full list.
 - `POST /auth/passkey/register/verify`
 - `POST /auth/passkey/signup/options`
 - `POST /auth/passkey/signup/verify`
-- `GET /play/`
 - `GET /play/ws`
 
 The passkey routes require exact configured origins, strict JSON request bodies,
 and Java credential lookup/register commands. `login/verify` sets an opaque
-`HttpOnly` session cookie. `/play/` serves the configured static browser client.
-`/play/ws` requires the session cookie, starts a signed `gateway_session_begin`
-Java session, and proxies bounded JSON frames only after Java accepts the
-session.
+`HttpOnly` session cookie. `/play/ws` requires the session cookie, starts a
+signed `gateway_session_begin` Java session, and proxies bounded JSON frames
+only after Java accepts the session. The gateway does not serve browser files.
 
 ## Release
 

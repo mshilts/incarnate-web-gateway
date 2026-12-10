@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -182,20 +181,8 @@ func TestSecurityHTTPAuthRejectsSchemaConfusion(t *testing.T) {
 }
 
 func TestSecurityHTTPAddsBrowserHardeningHeaders(t *testing.T) {
-	staticDir := t.TempDir()
-	if err := os.WriteFile(staticDir+"/index.html", []byte("<!doctype html><title>Incarnate</title>"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	cfg := testConfig()
-	cfg.PlayStaticDir = staticDir
-	server, err := NewServer(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewServer: %v", err)
-	}
-
 	for _, route := range []securityRoute{
 		{name: "healthz", method: http.MethodGet, path: "/healthz"},
-		{name: "play-static", method: http.MethodGet, path: "/play/"},
 		{name: "auth-rejection", method: http.MethodPost, path: "/auth/passkey/login/options", body: `{"account":"matt"}`},
 		{name: "websocket-rejection", method: http.MethodGet, path: "/play/ws"},
 	} {
@@ -208,7 +195,7 @@ func TestSecurityHTTPAddsBrowserHardeningHeaders(t *testing.T) {
 				req.Header.Set("Content-Type", "application/json")
 			}
 			rec := httptest.NewRecorder()
-			server.Handler().ServeHTTP(rec, req)
+			testServer(t).Handler().ServeHTTP(rec, req)
 			assertBrowserHardeningHeaders(t, rec.Header(), true)
 		})
 	}
@@ -249,14 +236,14 @@ func TestSecurityHTTPCSPAllowsConfiguredAssetOriginsOnlyForAssets(t *testing.T) 
 }
 
 func TestSecurityHTTPRedirectsPublicHTTPToHTTPS(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "http://play.inc-realm.com/play/?slot=1", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://play.inc-realm.com/healthz?slot=1", nil)
 	rec := httptest.NewRecorder()
 	testServer(t).Handler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusPermanentRedirect {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusPermanentRedirect)
 	}
-	if got := rec.Header().Get("Location"); got != "https://play.inc-realm.com/play/?slot=1" {
+	if got := rec.Header().Get("Location"); got != "https://play.inc-realm.com/healthz?slot=1" {
 		t.Fatalf("Location = %q", got)
 	}
 	assertBrowserHardeningHeaders(t, rec.Header(), true)

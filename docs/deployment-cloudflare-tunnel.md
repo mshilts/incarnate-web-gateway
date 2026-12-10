@@ -23,13 +23,8 @@ mkdir -p dist
 make build BUILD_OUTPUT=./dist/incarnate-web-gateway LATENCY_PROBE_OUTPUT=./dist/latency-probe
 ```
 
-Build the Incarnate browser client in the Incarnate monorepo, then publish the
-static output to a root-owned directory readable by the gateway service:
-
-```sh
-install -d -o root -g incarnate -m 0755 /srv/incarnate/browser-client
-rsync -a --delete /path/to/incarnate/apps/browser-client/dist/ /srv/incarnate/browser-client/
-```
+Host the browser client separately through the site's CDN. The gateway only
+serves health, passkey authentication, and authenticated WebSocket routes.
 
 Install the gateway binary somewhere root-owned:
 
@@ -79,7 +74,7 @@ exposed to those ranges.
 - the systemd unit allows only loopback network traffic for the gateway process
 - auth routes reject wrong origins
 - auth rate limits use distinct browser IPs through `CF-Connecting-IP`
-- `/play/` serves the browser client static app
+- browser client and static assets are served by the CDN
 - `/play/ws` rejects missing sessions
 - public passkey signup creates normal accounts through Java
 - paired passkey registration uses opaque pairing tokens claimed by Java

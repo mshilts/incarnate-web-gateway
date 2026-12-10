@@ -48,7 +48,6 @@ type Config struct {
 	HMACSecret               string
 	HMACSecretFile           string
 	SessionSecretFile        string
-	PlayStaticDir            string
 	LogLevel                 string
 	SessionCookieName        string
 	CookieSecure             bool
@@ -114,7 +113,6 @@ func FromEnv() (Config, error) {
 		HMACSecret:               os.Getenv("INCARNATE_GATEWAY_HMAC_SECRET"),
 		HMACSecretFile:           os.Getenv("INCARNATE_GATEWAY_HMAC_SECRET_FILE"),
 		SessionSecretFile:        os.Getenv("INCARNATE_GATEWAY_SESSION_SECRET_FILE"),
-		PlayStaticDir:            strings.TrimSpace(os.Getenv("INCARNATE_GATEWAY_PLAY_STATIC_DIR")),
 		LogLevel:                 getenv("INCARNATE_GATEWAY_LOG_LEVEL", "info"),
 		SessionCookieName:        getenv("INCARNATE_GATEWAY_SESSION_COOKIE_NAME", DefaultSessionCookieName),
 		CookieSecure:             cookieSecure,
@@ -167,9 +165,6 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.GatewayID) == "" {
 		errs = append(errs, errors.New("gateway id is required"))
-	}
-	if c.PlayStaticDir != strings.TrimSpace(c.PlayStaticDir) {
-		errs = append(errs, errors.New("play static dir must not be padded"))
 	}
 	if c.SessionTTL <= 0 || c.SessionIdleTTL <= 0 {
 		errs = append(errs, errors.New("session ttl and idle ttl must be positive"))
