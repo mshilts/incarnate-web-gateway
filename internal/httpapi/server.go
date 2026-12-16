@@ -432,7 +432,7 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "attachment creation failed")
 		return
 	}
-	javaConn, javaReader, _, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, attachmentID, record.ExpiresAt)
+	javaConn, javaReader, javaSession, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, attachmentID, record.ExpiresAt)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "java session rejected")
 		return
@@ -446,6 +446,9 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer wsConn.Close(websocket.StatusInternalError, "proxy closed")
+	if err := wsConn.Write(r.Context(), websocket.MessageText, javaSession.Hello); err != nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	errc := make(chan error, 3)

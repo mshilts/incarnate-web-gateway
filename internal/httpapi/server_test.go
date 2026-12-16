@@ -395,7 +395,9 @@ func TestPlayWSProxiesAfterJavaSessionBegin(t *testing.T) {
 			var req map[string]any
 			_ = json.Unmarshal(line, &req)
 			sessionBegin <- req
+			_, _ = javaSide.Write([]byte(`{"type":"hello","assetDeliveryVersion":3,"stableAssetContentSha256":"test-digest"}` + "\n"))
 			_, _ = javaSide.Write([]byte(`{"type":"gateway_session_result","ok":true,"account":"matt","credentialLabel":"iphone"}` + "\n"))
+			_, _ = javaSide.Write([]byte(`{"type":"character_roster","characters":[]}` + "\n"))
 			line, err = reader.ReadBytes('\n')
 			if err != nil {
 				return
@@ -423,6 +425,14 @@ func TestPlayWSProxiesAfterJavaSessionBegin(t *testing.T) {
 	req := <-sessionBegin
 	if req["type"] != "gateway_session_begin" || req["account"] != "matt" || req["signature"] == "" {
 		t.Fatalf("bad session begin: %+v", req)
+	}
+	_, hello, err := wsConn.Read(ctx)
+	if err != nil || string(hello) != `{"type":"hello","assetDeliveryVersion":3,"stableAssetContentSha256":"test-digest"}` {
+		t.Fatalf("unexpected server hello: %s, %v", hello, err)
+	}
+	_, roster, err := wsConn.Read(ctx)
+	if err != nil || string(roster) != `{"type":"character_roster","characters":[]}` {
+		t.Fatalf("unexpected empty roster: %s, %v", roster, err)
 	}
 	if err := wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`)); err != nil {
 		t.Fatalf("websocket write: %v", err)
@@ -456,6 +466,7 @@ func TestPlayWSDropsBrowserLocalClientDebugFrames(t *testing.T) {
 			var req map[string]any
 			_ = json.Unmarshal(line, &req)
 			sessionBegin <- req
+			_, _ = javaSide.Write([]byte(`{"type":"hello","assetDeliveryVersion":3,"stableAssetContentSha256":"test-digest"}` + "\n"))
 			_, _ = javaSide.Write([]byte(`{"type":"gateway_session_result","ok":true,"account":"matt","credentialLabel":"iphone"}` + "\n"))
 			line, err = reader.ReadBytes('\n')
 			if err != nil {
@@ -490,6 +501,10 @@ func TestPlayWSDropsBrowserLocalClientDebugFrames(t *testing.T) {
 	}
 	if err := wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"client_debug","source":"browser","event":"viewport_radius_request","detail":{"radius":15}}`)); err != nil {
 		t.Fatalf("websocket debug write: %v", err)
+	}
+	_, hello, err := wsConn.Read(ctx)
+	if err != nil || string(hello) != `{"type":"hello","assetDeliveryVersion":3,"stableAssetContentSha256":"test-digest"}` {
+		t.Fatalf("unexpected server hello: %s, %v", hello, err)
 	}
 	if err := wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`)); err != nil {
 		t.Fatalf("websocket ping write: %v", err)
@@ -528,6 +543,7 @@ func TestPlayWSHeartbeatRefreshesSessionIdleTTL(t *testing.T) {
 			if _, err := reader.ReadBytes('\n'); err != nil {
 				return
 			}
+			_, _ = javaSide.Write([]byte(`{"type":"hello","assetDeliveryVersion":3,"stableAssetContentSha256":"test-digest"}` + "\n"))
 			_, _ = javaSide.Write([]byte(`{"type":"gateway_session_result","ok":true,"account":"matt","credentialLabel":"iphone"}` + "\n"))
 			_, _ = io.Copy(io.Discard, reader)
 		}()
@@ -549,6 +565,9 @@ func TestPlayWSHeartbeatRefreshesSessionIdleTTL(t *testing.T) {
 		t.Fatalf("Dial websocket: %v", err)
 	}
 	defer wsConn.Close(websocket.StatusNormalClosure, "")
+	if _, _, err := wsConn.Read(ctx); err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
 	wsConn.CloseRead(ctx)
 
 	now = now.Add(40 * time.Millisecond)

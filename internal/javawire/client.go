@@ -96,12 +96,13 @@ type PairingClaimResult struct {
 }
 
 type SessionResult struct {
-	Type            string `json:"type"`
-	OK              bool   `json:"ok"`
-	Accepted        bool   `json:"accepted,omitempty"`
-	Account         string `json:"account"`
-	CredentialLabel string `json:"credentialLabel"`
-	Message         string `json:"message,omitempty"`
+	Hello           json.RawMessage `json:"-"`
+	Type            string          `json:"type"`
+	OK              bool            `json:"ok"`
+	Accepted        bool            `json:"accepted,omitempty"`
+	Account         string          `json:"account"`
+	CredentialLabel string          `json:"credentialLabel"`
+	Message         string          `json:"message,omitempty"`
 }
 
 type CounterResult struct {
@@ -209,9 +210,14 @@ func (c Client) BeginSession(ctx context.Context, account, credentialID, credent
 	if err := c.writeSigned(conn, payload); err != nil {
 		return nil, nil, SessionResult{}, err
 	}
-	if err := c.readTyped(reader, "gateway_session_result", &result); err != nil {
+	var hello json.RawMessage
+	if err := c.readTypedCapturingHello(reader, "gateway_session_result", &result, &hello); err != nil {
 		return nil, nil, SessionResult{}, err
 	}
+	if len(hello) == 0 {
+		return nil, nil, SessionResult{}, fmt.Errorf("%w: missing server hello", ErrProtocol)
+	}
+	result.Hello = hello
 	if result.Account != "" && result.Account != account {
 		return nil, nil, SessionResult{}, fmt.Errorf("%w: session account mismatch", ErrProtocol)
 	}
@@ -279,6 +285,10 @@ func (c Client) writeSigned(conn net.Conn, payload map[string]any) error {
 }
 
 func (c Client) readTyped(reader *bufio.Reader, expectedType string, dst any) error {
+	return c.readTypedCapturingHello(reader, expectedType, dst, nil)
+}
+
+func (c Client) readTypedCapturingHello(reader *bufio.Reader, expectedType string, dst any, hello *json.RawMessage) error {
 	maxLine := c.MaxLine
 	if maxLine <= 0 {
 		maxLine = MaxResponseBytes
@@ -299,6 +309,12 @@ func (c Client) readTyped(reader *bufio.Reader, expectedType string, dst any) er
 		}
 		if envelope.Type != expectedType {
 			if isSkippableStartupFrame(envelope.Type) {
+				if envelope.Type == "hello" && hello != nil {
+					if len(*hello) != 0 {
+						return fmt.Errorf("%w: duplicate server hello", ErrProtocol)
+					}
+					*hello = append(json.RawMessage(nil), line...)
+				}
 				continue
 			}
 			return fmt.Errorf("%w: expected %s got %s", ErrProtocol, expectedType, envelope.Type)
