@@ -79,20 +79,22 @@ type LookupResult struct {
 }
 
 type RegisterResult struct {
-	Type     string `json:"type"`
-	OK       bool   `json:"ok"`
-	Accepted bool   `json:"accepted,omitempty"`
-	Account  string `json:"account"`
-	Label    string `json:"label"`
-	Message  string `json:"message,omitempty"`
+	Type            string `json:"type"`
+	OK              bool   `json:"ok"`
+	Accepted        bool   `json:"accepted,omitempty"`
+	Account         string `json:"account"`
+	Label           string `json:"label"`
+	Message         string `json:"message,omitempty"`
+	PendingApproval bool   `json:"pendingApproval,omitempty"`
 }
 
 type PairingClaimResult struct {
-	Type     string `json:"type"`
-	OK       bool   `json:"ok"`
-	Accepted bool   `json:"accepted,omitempty"`
-	Account  string `json:"account"`
-	Message  string `json:"message,omitempty"`
+	Type            string `json:"type"`
+	OK              bool   `json:"ok"`
+	Accepted        bool   `json:"accepted,omitempty"`
+	Account         string `json:"account"`
+	Message         string `json:"message,omitempty"`
+	EnrollmentGrant string `json:"enrollmentGrant,omitempty"`
 }
 
 type SessionResult struct {
@@ -106,10 +108,31 @@ type SessionResult struct {
 }
 
 type CounterResult struct {
-	Type     string `json:"type"`
-	OK       bool   `json:"ok"`
-	Accepted bool   `json:"accepted,omitempty"`
-	Message  string `json:"message,omitempty"`
+	Type            string `json:"type"`
+	OK              bool   `json:"ok"`
+	Accepted        bool   `json:"accepted,omitempty"`
+	Message         string `json:"message,omitempty"`
+	PrivilegedGrant string `json:"privilegedGrant,omitempty"`
+}
+
+type ChallengeResult struct {
+	Type      string `json:"type"`
+	OK        bool   `json:"ok"`
+	Challenge string `json:"challenge"`
+}
+
+func (c Client) PasskeyChallenge(ctx context.Context) (string, error) {
+	var result ChallengeResult
+	if err := c.roundTrip(ctx, map[string]any{"type": "gateway_passkey_challenge"}, "gateway_passkey_challenge_result", &result); err != nil {
+		return "", err
+	}
+	if !result.OK || result.Challenge == "" {
+		return "", fmt.Errorf("%w: missing passkey challenge", ErrProtocol)
+	}
+	if _, err := base64.RawURLEncoding.DecodeString(result.Challenge); err != nil {
+		return "", fmt.Errorf("%w: invalid passkey challenge", ErrProtocol)
+	}
+	return result.Challenge, nil
 }
 
 func (c Client) LookupPasskeys(ctx context.Context, account string) (LookupResult, error) {
@@ -127,17 +150,24 @@ func (c Client) LookupPasskeys(ctx context.Context, account string) (LookupResul
 }
 
 func (c Client) RegisterPasskey(ctx context.Context, account, label string, credential Credential) (RegisterResult, error) {
+	return c.RegisterPasskeyWithGrant(ctx, account, label, credential, "")
+}
+func (c Client) RegisterPasskeyWithGrant(ctx context.Context, account, label string, credential Credential, grant string) (RegisterResult, error) {
+	payload := map[string]any{
+		"type": "gateway_passkey_register", "account": account, "label": label, "credential": credential,
+	}
+	if grant != "" {
+		payload["enrollmentGrant"] = grant
+	}
 	var result RegisterResult
-	if err := c.roundTrip(ctx, map[string]any{
-		"type":       "gateway_passkey_register",
-		"account":    account,
-		"label":      label,
-		"credential": credential,
-	}, "gateway_passkey_register_result", &result); err != nil {
+	if err := c.roundTrip(ctx, payload, "gateway_passkey_register_result", &result); err != nil {
 		return RegisterResult{}, err
 	}
 	if result.Account != "" && result.Account != account {
 		return RegisterResult{}, fmt.Errorf("%w: register account mismatch", ErrProtocol)
+	}
+	if grant != "" && !result.PendingApproval {
+		return RegisterResult{}, fmt.Errorf("%w: enrollment approval missing", ErrProtocol)
 	}
 	return result, nil
 }
@@ -172,20 +202,22 @@ func (c Client) ClaimPairing(ctx context.Context, token string) (PairingClaimRes
 	return result, nil
 }
 
-func (c Client) UpdateCounter(ctx context.Context, account, credentialID string, signCount uint32) (CounterResult, error) {
+func (c Client) UpdateCounter(ctx context.Context, account, credentialID string, signCount uint32, assertion map[string]string) (CounterResult, error) {
 	var result CounterResult
 	if err := c.roundTrip(ctx, map[string]any{
-		"type":         "gateway_passkey_counter",
-		"account":      account,
-		"credentialId": credentialID,
-		"signCount":    signCount,
+		"type":           "gateway_passkey_counter",
+		"account":        account,
+		"credentialId":   credentialID,
+		"signCount":      signCount,
+		"clientDataJSON": assertion["clientDataJSON"], "authenticatorData": assertion["authenticatorData"], "assertionSignature": assertion["assertionSignature"],
+		"challenge": assertion["challenge"],
 	}, "gateway_passkey_counter_result", &result); err != nil {
 		return CounterResult{}, err
 	}
 	return result, nil
 }
 
-func (c Client) BeginSession(ctx context.Context, account, credentialID, credentialLabel, sessionID, attachmentID string, expiresAt time.Time) (net.Conn, *bufio.Reader, SessionResult, error) {
+func (c Client) BeginSession(ctx context.Context, account, credentialID, credentialLabel, sessionID, attachmentID string, expiresAt time.Time, privilegedGrant string) (net.Conn, *bufio.Reader, SessionResult, error) {
 	conn, reader, err := c.open(ctx)
 	if err != nil {
 		return nil, nil, SessionResult{}, err
@@ -205,6 +237,9 @@ func (c Client) BeginSession(ctx context.Context, account, credentialID, credent
 		"gatewayAttachmentId": attachmentID,
 		"clientKind":          "browser",
 		"expiresAt":           expiresAt.UnixMilli(),
+	}
+	if privilegedGrant != "" {
+		payload["privilegedGrant"] = privilegedGrant
 	}
 	var result SessionResult
 	if err := c.writeSigned(conn, payload); err != nil {

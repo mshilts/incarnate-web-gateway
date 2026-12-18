@@ -2,6 +2,7 @@ package passkeys
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -73,6 +74,26 @@ func TestSignupOptionsRejectsExistingAccount(t *testing.T) {
 	}
 	if got := PublicErrorMessage(err, "fallback"); got != AccountTakenMessage {
 		t.Fatalf("PublicErrorMessage = %q", got)
+	}
+}
+
+func TestDiscoverableLoginUsesJavaChallengeVerbatim(t *testing.T) {
+	service := testWebAuthnService(t, &fakeJava{})
+	options, err := service.LoginOptions(context.Background(), LoginOptionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(options["publicKey"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var publicKey map[string]any
+	if err := json.Unmarshal(encoded, &publicKey); err != nil {
+		t.Fatal(err)
+	}
+	want := javawire.EncodeBase64URL([]byte("java-challenge"))
+	if publicKey["challenge"] != want {
+		t.Fatalf("challenge = %v, want %q", publicKey["challenge"], want)
 	}
 }
 
@@ -289,6 +310,13 @@ type fakeJava struct {
 	lookupAccount string
 }
 
+func (f *fakeJava) PasskeyChallenge(context.Context) (string, error) {
+	return javawire.EncodeBase64URL([]byte("java-challenge")), nil
+}
+func (f *fakeJava) RegisterPasskeyWithGrant(ctx context.Context, account, label string, credential javawire.Credential, grant string) (javawire.RegisterResult, error) {
+	return f.RegisterPasskey(ctx, account, label, credential)
+}
+
 func (f *fakeJava) ClaimPairing(_ context.Context, token string) (javawire.PairingClaimResult, error) {
 	f.claimedToken = token
 	if f.claimErr != nil {
@@ -317,6 +345,6 @@ func (f *fakeJava) SignupPasskey(_ context.Context, account, label string, _ jav
 	return javawire.RegisterResult{Type: "gateway_passkey_signup_result", OK: true, Account: account, Label: label}, nil
 }
 
-func (f *fakeJava) UpdateCounter(context.Context, string, string, uint32) (javawire.CounterResult, error) {
+func (f *fakeJava) UpdateCounter(context.Context, string, string, uint32, map[string]string) (javawire.CounterResult, error) {
 	return javawire.CounterResult{Type: "gateway_passkey_counter_result", OK: true}, nil
 }

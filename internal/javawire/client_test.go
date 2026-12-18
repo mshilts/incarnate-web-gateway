@@ -243,7 +243,7 @@ func TestBeginSessionRejectsMissingHello(t *testing.T) {
 	client, _ := fakeJavaClient(t, []byte("0123456789abcdef0123456789abcdef"), func(req map[string]any) map[string]any {
 		return map[string]any{"type": "gateway_session_result", "ok": true, "account": req["account"]}
 	})
-	conn, _, result, err := client.BeginSession(context.Background(), "matt", "cred", "phone", "session", "attachment", time.Now().Add(time.Hour))
+	conn, _, result, err := client.BeginSession(context.Background(), "matt", "cred", "phone", "session", "attachment", time.Now().Add(time.Hour), "")
 	if conn != nil {
 		conn.Close()
 		t.Fatal("connection leaked for missing hello")
@@ -257,7 +257,7 @@ func TestBeginSessionRejectsFailedAuthenticationWithoutHelloLeak(t *testing.T) {
 	client, _ := fakeJavaClientWithResponses(t, []byte("0123456789abcdef0123456789abcdef"), func(req map[string]any) []map[string]any {
 		return []map[string]any{{"type": "hello", "private": "sentinel"}, {"type": "gateway_session_result", "ok": false, "message": "denied"}}
 	})
-	conn, _, result, err := client.BeginSession(context.Background(), "matt", "cred", "phone", "session", "attachment", time.Now().Add(time.Hour))
+	conn, _, result, err := client.BeginSession(context.Background(), "matt", "cred", "phone", "session", "attachment", time.Now().Add(time.Hour), "")
 	if conn != nil {
 		conn.Close()
 		t.Fatal("connection leaked for rejected session")

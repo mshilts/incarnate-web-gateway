@@ -71,6 +71,19 @@ Every new feature should be tested against those surfaces before it lands.
 - replayed Java nonce rejected by Java
 - expired WebAuthn challenge rejected
 - replayed WebAuthn challenge rejected
+
+Java supplies the challenge used by both named and discoverable login options.
+After local WebAuthn verification, the gateway forwards the original assertion
+components and challenge to Java, which independently verifies the signature
+before deciding whether the account has God authority. Any privileged grant
+returned by Java remains in the gateway's server side session record and is
+forwarded only when that session begins. A grant-bearing session is capped at
+one hour total and fifteen minutes idle.
+
+Pairing claims may carry an SSH-gated enrollment grant. The gateway passes that
+grant to Java only when storing the new passkey and restricts that ceremony to
+ES256. Java's `pendingApproval` result is returned to the browser without
+issuing a session; recovery and approval remain SSH operations.
 - oversized HTTP body rejected
 - oversized HTTP headers rejected by the Go server
 - oversized WebSocket frame rejected
