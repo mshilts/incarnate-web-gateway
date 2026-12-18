@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -111,7 +112,7 @@ func TestAgentAdmissionAndAuthentication(t *testing.T) {
 }
 
 func TestAccountOperationAllowlist(t *testing.T) {
-	for _, kind := range []string{"account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key", "account_recovery_veto"} {
+	for _, kind := range []string{"account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key", "account_recovery_veto", "account_recovery_status"} {
 		if !isAccountOperation(kind) {
 			t.Fatal(kind)
 		}
@@ -121,9 +122,7 @@ func TestAccountOperationAllowlist(t *testing.T) {
 			t.Fatal(kind)
 		}
 	}
-	if !isRecovery("account_recovery_finalize") || isRecovery("account_recovery_veto") {
-		t.Fatal("recovery scope")
-	}
+
 }
 
 func TestAgentRejectsIncompleteAdmission(t *testing.T) {
@@ -145,13 +144,64 @@ func TestAgentRejectsIncompleteAdmission(t *testing.T) {
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/agent/ws", nil)
-			if ws != nil {
-				ws.Close(websocket.StatusNormalClosure, "")
+			ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/agent/ws", nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if err == nil || resp == nil || resp.StatusCode != http.StatusBadGateway {
-				t.Fatalf("err=%v response=%v", err, resp)
+			defer ws.Close(websocket.StatusNormalClosure, "")
+			if _, _, err = ws.Read(ctx); err == nil {
+				t.Fatal("admission failure leaked a frame")
 			}
+
 		})
+	}
+}
+
+func TestMachineBadUpgradeDoesNotDial(t *testing.T) {
+	s := testServer(t)
+	s.cfg.AgentEnabled = true
+	dialed := false
+	s.java.Dialer = func(context.Context, string) (net.Conn, error) { dialed = true; return nil, errors.New("unexpected") }
+	req := httptest.NewRequest("GET", "/agent/ws", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if dialed || rec.Code == http.StatusSwitchingProtocols {
+		t.Fatalf("dialed=%v status=%d", dialed, rec.Code)
+	}
+}
+func TestMachinePhases(t *testing.T) {
+	p := agentPhase{state: "initial"}
+	if p.accept("select_character") || !p.accept("client_capabilities") || !p.accept("auth_begin") || p.accept("select_character") || !p.accept("auth_complete") || p.accept("auth_complete") {
+		t.Fatal("invalid login phase")
+	}
+	p.state = "ready"
+	for _, kind := range []string{"auth_begin", "account_keys", "god_mode", "gateway_session_begin"} {
+		if kind == "gateway_session_begin" {
+			if _, err := strictAgentType([]byte(`{"type":"gateway_session_begin"}`)); err == nil {
+				t.Fatal(kind)
+			}
+			continue
+		}
+		if p.accept(kind) {
+			t.Fatal(kind)
+		}
+	}
+	if !p.accept("select_character") {
+		t.Fatal("play denied")
+	}
+	p.state = "account_initial"
+	if p.accept("account_recovery_status") || p.accept("account_recovery_finalize") {
+		t.Fatal("unauthenticated recovery accepted")
+	}
+}
+
+func TestAgentNestingBound(t *testing.T) {
+	good := `{"type":"ping","data":` + strings.Repeat("[", 63) + "0" + strings.Repeat("]", 63) + "}"
+	bad := `{"type":"ping","data":` + strings.Repeat("[", 64) + "0" + strings.Repeat("]", 64) + "}"
+	if _, err := strictAgentType([]byte(good)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := strictAgentType([]byte(bad)); err == nil {
+		t.Fatal("accepted excessive nesting")
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+const maxBuckets = 16384
+
 type Limiter struct {
 	mu        sync.Mutex
 	limit     int
@@ -39,7 +41,10 @@ func (l *Limiter) Allow(key string) bool {
 	defer l.mu.Unlock()
 	now := l.now()
 	l.pruneExpiredLocked(now)
-	b := l.buckets[key]
+	b, exists := l.buckets[key]
+	if !exists && len(l.buckets) >= maxBuckets {
+		return false
+	}
 	if b.start.IsZero() || now.Sub(b.start) >= l.window {
 		l.buckets[key] = bucket{start: now, used: 1}
 		return true

@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -46,5 +47,17 @@ func TestRateLimitPrunesExpiredBuckets(t *testing.T) {
 	}
 	if len(limiter.buckets) != 1 {
 		t.Fatalf("expired buckets were not pruned, count = %d", len(limiter.buckets))
+	}
+}
+
+func TestBucketsBounded(t *testing.T) {
+	limiter := New(1, time.Minute)
+	for i := 0; i < maxBuckets; i++ {
+		if !limiter.Allow(strconv.Itoa(i)) {
+			t.Fatal(i)
+		}
+	}
+	if limiter.Allow("overflow") {
+		t.Fatal("unbounded buckets")
 	}
 }

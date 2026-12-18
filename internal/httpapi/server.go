@@ -47,6 +47,7 @@ type Server struct {
 	sessions                     *session.Store
 	authLimit                    *ratelimit.Limiter
 	accountLimit                 *ratelimit.Limiter
+	signupLimit                  *ratelimit.Limiter
 	audit                        audit.Logger
 	proxies                      []netip.Prefix
 	publicURL                    *url.URL
@@ -103,6 +104,7 @@ func NewServer(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		sessions:                     session.NewStore(cfg.SessionTTL, cfg.SessionIdleTTL),
 		authLimit:                    ratelimit.New(20, time.Minute),
 		accountLimit:                 ratelimit.New(5, time.Minute),
+		signupLimit:                  ratelimit.New(3, time.Minute),
 		audit:                        audit.New(logger),
 		proxies:                      proxies,
 		publicURL:                    publicURL,
