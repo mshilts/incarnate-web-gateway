@@ -152,6 +152,7 @@ func (c Client) LookupPasskeys(ctx context.Context, account string) (LookupResul
 func (c Client) RegisterPasskey(ctx context.Context, account, label string, credential Credential) (RegisterResult, error) {
 	return c.RegisterPasskeyWithGrant(ctx, account, label, credential, "")
 }
+
 func (c Client) RegisterPasskeyWithGrant(ctx context.Context, account, label string, credential Credential, grant string) (RegisterResult, error) {
 	payload := map[string]any{
 		"type": "gateway_passkey_register", "account": account, "label": label, "credential": credential,
@@ -205,12 +206,14 @@ func (c Client) ClaimPairing(ctx context.Context, token string) (PairingClaimRes
 func (c Client) UpdateCounter(ctx context.Context, account, credentialID string, signCount uint32, assertion map[string]string) (CounterResult, error) {
 	var result CounterResult
 	if err := c.roundTrip(ctx, map[string]any{
-		"type":           "gateway_passkey_counter",
-		"account":        account,
-		"credentialId":   credentialID,
-		"signCount":      signCount,
-		"clientDataJSON": assertion["clientDataJSON"], "authenticatorData": assertion["authenticatorData"], "assertionSignature": assertion["assertionSignature"],
-		"challenge": assertion["challenge"],
+		"type":               "gateway_passkey_counter",
+		"account":            account,
+		"credentialId":       credentialID,
+		"signCount":          signCount,
+		"clientDataJSON":     assertion["clientDataJSON"],
+		"authenticatorData":  assertion["authenticatorData"],
+		"assertionSignature": assertion["assertionSignature"],
+		"challenge":          assertion["challenge"],
 	}, "gateway_passkey_counter_result", &result); err != nil {
 		return CounterResult{}, err
 	}

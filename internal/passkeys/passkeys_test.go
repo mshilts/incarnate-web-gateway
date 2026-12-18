@@ -91,7 +91,7 @@ func TestDiscoverableLoginUsesJavaChallengeVerbatim(t *testing.T) {
 	if err := json.Unmarshal(encoded, &publicKey); err != nil {
 		t.Fatal(err)
 	}
-	want := javawire.EncodeBase64URL([]byte("java-challenge"))
+	want := javawire.EncodeBase64URL([]byte("12345678901234567890123456789012"))
 	if publicKey["challenge"] != want {
 		t.Fatalf("challenge = %v, want %q", publicKey["challenge"], want)
 	}
@@ -311,7 +311,7 @@ type fakeJava struct {
 }
 
 func (f *fakeJava) PasskeyChallenge(context.Context) (string, error) {
-	return javawire.EncodeBase64URL([]byte("java-challenge")), nil
+	return javawire.EncodeBase64URL([]byte("12345678901234567890123456789012")), nil
 }
 func (f *fakeJava) RegisterPasskeyWithGrant(ctx context.Context, account, label string, credential javawire.Credential, grant string) (javawire.RegisterResult, error) {
 	return f.RegisterPasskey(ctx, account, label, credential)

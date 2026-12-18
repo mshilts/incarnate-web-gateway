@@ -18,13 +18,16 @@ func TestBrowserCannotInjectGatewayControlFrames(t *testing.T) {
 	for _, frame := range []string{
 		`{"type":"gateway_session_begin"}`,
 		`{"type":"gateway_session_result"}`,
+		`{"type":"gateway_passkey_challenge","Type":"ping"}`,
+		`{"type":" gateway_session_begin"}`,
+		"{\n}",
 	} {
-		if !isGatewayControlFrame([]byte(frame)) {
+		if _, err := browserCommandType([]byte(frame)); err == nil {
 			t.Errorf("accepted gateway frame %s", frame)
 		}
 	}
 	for _, frame := range []string{`{"type":"move"}`, `{"type":"client_debug"}`} {
-		if isGatewayControlFrame([]byte(frame)) {
+		if _, err := browserCommandType([]byte(frame)); err != nil {
 			t.Errorf("rejected regular frame %s", frame)
 		}
 	}

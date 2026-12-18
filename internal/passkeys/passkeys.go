@@ -82,7 +82,7 @@ type AuthenticatedCredential struct {
 	Account         string
 	CredentialID    string
 	CredentialLabel string
-	PrivilegedGrant string
+	PrivilegedGrant string `json:"-"`
 	PendingApproval bool
 }
 
@@ -122,7 +122,6 @@ type loginCeremony struct {
 	Session      webauthnlib.SessionData
 	ExpiresAt    time.Time
 	Discoverable bool
-	Challenge    string
 }
 
 type registrationCeremony struct {
@@ -132,7 +131,6 @@ type registrationCeremony struct {
 	ExpiresAt       time.Time
 	Signup          bool
 	EnrollmentGrant string
-	PendingApproval bool
 }
 
 func NewWebAuthnService(cfg ServiceConfig, java JavaClient) (*WebAuthnService, error) {
@@ -164,30 +162,36 @@ func NewWebAuthnService(cfg ServiceConfig, java JavaClient) (*WebAuthnService, e
 
 func (s *WebAuthnService) LoginOptions(ctx context.Context, req LoginOptionsRequest) (map[string]any, error) {
 	account := strings.TrimSpace(req.Account)
-	if account == "" {
-		return s.discoverableLoginOptions(ctx)
-	}
-	return s.accountLoginOptions(ctx, account)
-}
-
-func (s *WebAuthnService) discoverableLoginOptions(ctx context.Context) (map[string]any, error) {
-	assertion, session, err := s.webAuthn.BeginDiscoverableMediatedLogin(
-		protocol.MediationConditional,
-		webauthnlib.WithUserVerification(protocol.VerificationRequired),
-	)
-	if err != nil {
-		return nil, err
+	var user javaUser
+	if account != "" {
+		lookup, err := s.java.LookupPasskeys(ctx, account)
+		if err != nil {
+			return nil, err
+		}
+		if len(lookup.Credentials) == 0 {
+			return nil, ErrRejected
+		}
+		user = javaUser{account: account, credentials: lookup.Credentials}
 	}
 	challenge, err := s.java.PasskeyChallenge(ctx)
 	if err != nil {
 		return nil, err
 	}
-	session.Challenge = challenge
-	challengeBytes, err := javawire.DecodeBase64URL(challenge)
+	raw, err := javawire.DecodeBase64URL(challenge)
+	if err != nil || len(raw) != 32 {
+		return nil, ErrRejected
+	}
+	opts := []webauthnlib.LoginOption{webauthnlib.WithChallenge(raw), webauthnlib.WithUserVerification(protocol.VerificationRequired)}
+	var assertion *protocol.CredentialAssertion
+	var session *webauthnlib.SessionData
+	if account == "" {
+		assertion, session, err = s.webAuthn.BeginDiscoverableMediatedLogin(protocol.MediationConditional, opts...)
+	} else {
+		assertion, session, err = s.webAuthn.BeginLogin(user, opts...)
+	}
 	if err != nil {
 		return nil, err
 	}
-	assertion.Response.Challenge = protocol.URLEncodedBase64(challengeBytes)
 	id, err := randomID()
 	if err != nil {
 		return nil, err
@@ -195,64 +199,11 @@ func (s *WebAuthnService) discoverableLoginOptions(ctx context.Context) (map[str
 	s.mu.Lock()
 	s.pruneLocked()
 	s.loginPending[id] = loginCeremony{
-		Session:      *session,
-		ExpiresAt:    s.now().Add(s.ttl),
-		Discoverable: true,
-		Challenge:    challenge,
+		Account: account, Credentials: user.credentials, Session: *session,
+		ExpiresAt: s.now().Add(s.ttl), Discoverable: account == "",
 	}
 	s.mu.Unlock()
-	return map[string]any{
-		"ok":        true,
-		"publicKey": assertion.Response,
-		"loginId":   id,
-	}, nil
-}
-
-func (s *WebAuthnService) accountLoginOptions(ctx context.Context, account string) (map[string]any, error) {
-	if account == "" {
-		return nil, ErrRejected
-	}
-	lookup, err := s.java.LookupPasskeys(ctx, account)
-	if err != nil {
-		return nil, err
-	}
-	if len(lookup.Credentials) == 0 {
-		return nil, ErrRejected
-	}
-	user := javaUser{account: account, credentials: lookup.Credentials}
-	assertion, session, err := s.webAuthn.BeginLogin(user, webauthnlib.WithUserVerification(protocol.VerificationRequired))
-	if err != nil {
-		return nil, err
-	}
-	challenge, err := s.java.PasskeyChallenge(ctx)
-	if err != nil {
-		return nil, err
-	}
-	session.Challenge = challenge
-	challengeBytes, err := javawire.DecodeBase64URL(challenge)
-	if err != nil {
-		return nil, err
-	}
-	assertion.Response.Challenge = protocol.URLEncodedBase64(challengeBytes)
-	id, err := randomID()
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.pruneLocked()
-	s.loginPending[id] = loginCeremony{
-		Account:     account,
-		Credentials: lookup.Credentials,
-		Session:     *session,
-		ExpiresAt:   s.now().Add(s.ttl),
-		Challenge:   challenge,
-	}
-	s.mu.Unlock()
-	return map[string]any{
-		"ok":        true,
-		"publicKey": assertion.Response,
-		"loginId":   id,
-	}, nil
+	return map[string]any{"ok": true, "publicKey": assertion.Response, "loginId": id}, nil
 }
 
 func (s *WebAuthnService) LoginVerify(ctx context.Context, req LoginVerifyRequest) (AuthenticatedCredential, error) {
@@ -274,7 +225,7 @@ func (s *WebAuthnService) LoginVerify(ctx context.Context, req LoginVerifyReques
 	credentialID := javawire.EncodeBase64URL(credential.ID)
 	label := labelForCredential(ceremony.Credentials, credentialID)
 	parts := assertionParts(req.Response)
-	parts["challenge"] = ceremony.Challenge
+	parts["challenge"] = ceremony.Session.Challenge
 	counter, err := s.java.UpdateCounter(ctx, ceremony.Account, credentialID, credential.Authenticator.SignCount, parts)
 	if err != nil {
 		return AuthenticatedCredential{}, err
@@ -307,7 +258,7 @@ func (s *WebAuthnService) finishDiscoverableLogin(ctx context.Context, ceremony 
 	credentialID := javawire.EncodeBase64URL(credential.ID)
 	label := labelForCredential(resolved.credentials, credentialID)
 	parts := assertionParts(response)
-	parts["challenge"] = ceremony.Challenge
+	parts["challenge"] = ceremony.Session.Challenge
 	counter, err := s.java.UpdateCounter(ctx, account, credentialID, credential.Authenticator.SignCount, parts)
 	if err != nil {
 		return AuthenticatedCredential{}, err
@@ -349,7 +300,7 @@ func (s *WebAuthnService) RegistrationOptions(ctx context.Context, req Registrat
 	if err != nil {
 		return nil, err
 	}
-	return s.beginRegistration(ctx, account, label, lookup.Credentials, false, grant)
+	return s.beginRegistration(account, label, lookup.Credentials, false, grant)
 }
 
 func (s *WebAuthnService) SignupOptions(ctx context.Context, req SignupOptionsRequest) (map[string]any, error) {
@@ -368,32 +319,25 @@ func (s *WebAuthnService) SignupOptions(ctx context.Context, req SignupOptionsRe
 	} else if message := javawire.RejectionMessage(err); message != "" && message != "Unknown account." {
 		return nil, ErrAccountTaken
 	}
-	return s.beginRegistration(ctx, account, label, nil, true, "")
+	return s.beginRegistration(account, label, nil, true, "")
 }
 
-func (s *WebAuthnService) beginRegistration(ctx context.Context, account, label string, credentials []javawire.Credential, signup bool, grant string) (map[string]any, error) {
+func (s *WebAuthnService) beginRegistration(account, label string, credentials []javawire.Credential, signup bool, grant string) (map[string]any, error) {
 	user := javaUser{account: account, credentials: credentials}
-	creation, session, err := s.webAuthn.BeginRegistration(user,
+	options := []webauthnlib.RegistrationOption{
 		webauthnlib.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementRequired,
 			UserVerification: protocol.VerificationRequired,
 		}),
-	)
-	if err != nil {
-		return nil, err
 	}
-	challenge, err := s.java.PasskeyChallenge(ctx)
-	if err != nil {
-		return nil, err
-	}
-	session.Challenge = challenge
-	challengeBytes, err := javawire.DecodeBase64URL(challenge)
-	if err != nil {
-		return nil, err
-	}
-	creation.Response.Challenge = protocol.URLEncodedBase64(challengeBytes)
 	if grant != "" {
-		creation.Response.Parameters = []protocol.CredentialParameter{{Type: protocol.PublicKeyCredentialType, Algorithm: -7}}
+		options = append(options, webauthnlib.WithCredentialParameters([]protocol.CredentialParameter{
+			{Type: protocol.PublicKeyCredentialType, Algorithm: -7},
+		}))
+	}
+	creation, session, err := s.webAuthn.BeginRegistration(user, options...)
+	if err != nil {
+		return nil, err
 	}
 	id, err := randomID()
 	if err != nil {
@@ -408,7 +352,6 @@ func (s *WebAuthnService) beginRegistration(ctx context.Context, account, label 
 		ExpiresAt:       s.now().Add(s.ttl),
 		Signup:          signup,
 		EnrollmentGrant: grant,
-		PendingApproval: grant != "",
 	}
 	s.mu.Unlock()
 	return map[string]any{
@@ -420,20 +363,23 @@ func (s *WebAuthnService) beginRegistration(ctx context.Context, account, label 
 }
 
 func (s *WebAuthnService) RegistrationVerify(ctx context.Context, req RegistrationVerifyRequest) (AuthenticatedCredential, error) {
-	return s.finishRegistration(ctx, req.RegistrationID, req.Response)
+	return s.finishRegistration(ctx, req.RegistrationID, req.Response, false)
 }
 
 func (s *WebAuthnService) SignupVerify(ctx context.Context, req SignupVerifyRequest) (AuthenticatedCredential, error) {
-	return s.finishRegistration(ctx, req.RegistrationID, req.Response)
+	return s.finishRegistration(ctx, req.RegistrationID, req.Response, true)
 }
 
-func (s *WebAuthnService) finishRegistration(ctx context.Context, registrationID string, response json.RawMessage) (AuthenticatedCredential, error) {
+func (s *WebAuthnService) finishRegistration(ctx context.Context, registrationID string, response json.RawMessage, signup bool) (AuthenticatedCredential, error) {
 	if strings.TrimSpace(registrationID) == "" || len(response) == 0 {
 		return AuthenticatedCredential{}, ErrRejected
 	}
 	ceremony, err := s.takeRegistration(registrationID)
 	if err != nil {
 		return AuthenticatedCredential{}, err
+	}
+	if ceremony.Signup != signup {
+		return AuthenticatedCredential{}, ErrRejected
 	}
 	user := javaUser{account: ceremony.Account}
 	credential, err := s.webAuthn.FinishRegistration(user, ceremony.Session, rawCredentialRequest(response))
@@ -461,7 +407,7 @@ func (s *WebAuthnService) finishRegistration(ctx context.Context, registrationID
 	} else if _, err := s.java.RegisterPasskeyWithGrant(ctx, ceremony.Account, ceremony.Label, record, ceremony.EnrollmentGrant); err != nil {
 		return AuthenticatedCredential{}, err
 	}
-	return AuthenticatedCredential{Account: ceremony.Account, CredentialID: record.CredentialID, CredentialLabel: ceremony.Label, PendingApproval: ceremony.PendingApproval}, nil
+	return AuthenticatedCredential{Account: ceremony.Account, CredentialID: record.CredentialID, CredentialLabel: ceremony.Label, PendingApproval: ceremony.EnrollmentGrant != ""}, nil
 }
 
 func assertionParts(raw json.RawMessage) map[string]string {

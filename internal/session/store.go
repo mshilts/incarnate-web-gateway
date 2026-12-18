@@ -70,7 +70,7 @@ func (s *Store) create(account, credentialID, credentialLabel, grant string, pri
 	now := s.now()
 	ttl, idleTTL := s.ttl, s.idleTTL
 	if privileged {
-		ttl, idleTTL = PrivilegedMaxLifetime, PrivilegedIdleTimeout
+		ttl, idleTTL = min(ttl, PrivilegedMaxLifetime), min(idleTTL, PrivilegedIdleTimeout)
 	}
 	record := Record{
 		ID:              id,

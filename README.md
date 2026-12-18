@@ -66,13 +66,13 @@ Passkeys are the intended browser credential. There are two registration paths:
 5. Login or signup creates a short-lived opaque browser session.
 6. `/play/ws` opens only after origin and session checks pass.
 
-God account login uses the same single passkey prompt as other accounts. Java
+The configured God account uses the same single passkey prompt as other accounts. Java
 independently verifies the signed assertion and may return a short-lived opaque
 privileged-session grant. The gateway retains that grant only in server-side
-session state; it never returns it to the browser. God sessions are limited to
+session state. It never returns it to the browser. God sessions are limited to
 one hour total and fifteen minutes idle. God account passkey enrollment and
-recovery remain SSH-only; a pairing claim can require SSH approval, in which
-case the browser reports approval pending and does not receive a session.
+recovery require SSH. The browser reports pending approval and receives no
+session until the owner approves the credential over SSH and signs in.
 
 Registration claims opaque pairing tokens through Java with a signed
 `gateway_pairing_claim` command before starting the WebAuthn ceremony. The old

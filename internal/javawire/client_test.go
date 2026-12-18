@@ -266,3 +266,43 @@ func TestBeginSessionRejectsFailedAuthenticationWithoutHelloLeak(t *testing.T) {
 		t.Fatal("rejected authentication leaked server hello")
 	}
 }
+
+func TestSignedOwnerAssertionAndSessionHandoff(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	client, requests := fakeJavaClient(t, secret, func(req map[string]any) map[string]any {
+		return map[string]any{"type": "gateway_passkey_counter_result", "ok": true, "accepted": true, "privilegedGrant": "test-grant"}
+	})
+	assertion := map[string]string{"challenge": "nonce", "clientDataJSON": "data", "authenticatorData": "auth", "assertionSignature": "proof"}
+	result, err := client.UpdateCounter(context.Background(), "owner", "cred", 0, assertion)
+	if err != nil || !result.Accepted || result.PrivilegedGrant != "test-grant" {
+		t.Fatalf("counter handoff failed: %v", err)
+	}
+	req := <-requests
+	for field, value := range assertion {
+		if req[field] != value {
+			t.Fatalf("assertion lost %s", field)
+		}
+	}
+	if ok, err := Verify(secret, req); err != nil || !ok {
+		t.Fatal("assertion request signature failed")
+	}
+	client, requests = fakeJavaClientWithResponses(t, secret, func(req map[string]any) []map[string]any {
+		return []map[string]any{{"type": "hello"}, {"type": "gateway_session_result", "ok": true, "account": req["account"]}}
+	})
+	conn, _, _, err := client.BeginSession(context.Background(), "owner", "cred", "phone", "session", "attachment", time.Now().Add(time.Hour), result.PrivilegedGrant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	req = <-requests
+	if req["privilegedGrant"] != result.PrivilegedGrant || req["gatewaySessionId"] != "session" {
+		t.Fatal("missing session binding")
+	}
+	if ok, err := Verify(secret, req); err != nil || !ok {
+		t.Fatal("session signature failed")
+	}
+	req["privilegedGrant"] = "changed"
+	if ok, _ := Verify(secret, req); ok {
+		t.Fatal("session signature did not cover grant")
+	}
+}

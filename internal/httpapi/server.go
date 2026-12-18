@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -617,7 +618,7 @@ func loadHMACSecret(cfg config.Config) ([]byte, error) {
 	return []byte(secret), nil
 }
 
-func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn net.Conn, maxFrameBytes int64, onActivity ...func() error) error {
+func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn net.Conn, maxFrameBytes int64, onActivity func() error) error {
 	for {
 		messageType, data, err := wsConn.Read(ctx)
 		if err != nil {
@@ -629,17 +630,17 @@ func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn ne
 		if int64(len(data)) > maxFrameBytes {
 			return errors.New("websocket frame too large")
 		}
-		if !json.Valid(data) {
-			return errors.New("websocket frame must be json")
+		kind, err := browserCommandType(data)
+		if err != nil {
+			return err
 		}
-		if isBrowserLocalFrame(data) {
+		switch kind {
+		case "client_debug":
 			continue
-		}
-		if isGatewayControlFrame(data) {
-			return errors.New("browser gateway control frames are not allowed")
-		}
-		if len(onActivity) != 0 && onActivity[0] != nil {
-			if err := onActivity[0](); err != nil {
+		case "ping", "pong", "client_capabilities":
+			// Transport activity does not extend a privileged login.
+		default:
+			if err := onActivity(); err != nil {
 				return errWebSocketSessionExpired
 			}
 		}
@@ -650,24 +651,17 @@ func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn ne
 	}
 }
 
-func isGatewayControlFrame(data []byte) bool {
-	var envelope struct {
-		Type string `json:"type"`
+func browserCommandType(data []byte) (string, error) {
+	// Match Java's exact, case-sensitive field name. Each WebSocket message
+	// must fit one line on the internal NDJSON connection.
+	var fields map[string]json.RawMessage
+	var kind string
+	if bytes.ContainsAny(data, "\r\n") || json.Unmarshal(data, &fields) != nil ||
+		json.Unmarshal(fields["type"], &kind) != nil || kind == "" || strings.TrimSpace(kind) != kind ||
+		strings.HasPrefix(kind, "gateway_") {
+		return "", errors.New("invalid browser command")
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return false
-	}
-	return strings.HasPrefix(envelope.Type, "gateway_")
-}
-
-func isBrowserLocalFrame(data []byte) bool {
-	var envelope struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return false
-	}
-	return envelope.Type == "client_debug"
+	return kind, nil
 }
 
 func proxyJavaToBrowser(ctx context.Context, wsConn *websocket.Conn, javaReader *bufio.Reader, maxFrameBytes int64) error {

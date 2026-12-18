@@ -155,11 +155,35 @@ func TestAuthRouteAddsCORSHeadersForConfiguredOrigin(t *testing.T) {
 }
 
 func TestLoginOptionsAcceptsDiscoverableRequestWithoutAccount(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var command map[string]any
+		if json.NewDecoder(conn).Decode(&command) != nil || command["type"] != "gateway_passkey_challenge" || command["signature"] == nil {
+			return
+		}
+		_ = json.NewEncoder(conn).Encode(map[string]any{"type": "gateway_passkey_challenge_result", "ok": true, "challenge": javawire.EncodeBase64URL(make([]byte, 32))})
+	}()
+	cfg := testConfig()
+	cfg.JavaPort = listener.Addr().(*net.TCPAddr).Port
+	cfg.JavaTimeout = time.Second
+	server, err := NewServer(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/auth/passkey/login/options", strings.NewReader(`{}`))
 	req.Header.Set("Origin", config.DefaultPublicOrigin)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	testServer(t).Handler().ServeHTTP(rec, req)
+	server.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
