@@ -14,6 +14,22 @@ import (
 	"github.com/mshilts/incarnate-web-gateway/internal/config"
 )
 
+func TestBrowserCannotInjectGatewayControlFrames(t *testing.T) {
+	for _, frame := range []string{
+		`{"type":"gateway_session_begin"}`,
+		`{"type":"gateway_session_result"}`,
+	} {
+		if !isGatewayControlFrame([]byte(frame)) {
+			t.Errorf("accepted gateway frame %s", frame)
+		}
+	}
+	for _, frame := range []string{`{"type":"move"}`, `{"type":"client_debug"}`} {
+		if isGatewayControlFrame([]byte(frame)) {
+			t.Errorf("rejected regular frame %s", frame)
+		}
+	}
+}
+
 type securityRoute struct {
 	name   string
 	method string
