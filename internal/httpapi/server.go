@@ -292,7 +292,12 @@ func (s *Server) loginVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "login verify rejected")
 		return
 	}
-	record, err := s.sessions.Create(auth.Account, auth.CredentialID, auth.CredentialLabel)
+	var record session.Record
+	if auth.PrivilegedGrant != "" {
+		record, err = s.sessions.CreatePrivileged(auth.Account, auth.CredentialID, auth.CredentialLabel, auth.PrivilegedGrant)
+	} else {
+		record, err = s.sessions.Create(auth.Account, auth.CredentialID, auth.CredentialLabel)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session creation failed")
 		return
@@ -349,6 +354,10 @@ func (s *Server) registerVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "registration verify rejected")
 		return
 	}
+	if auth.PendingApproval {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account": auth.Account, "pendingApproval": true})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account": auth.Account})
 }
 
@@ -400,6 +409,10 @@ func (s *Server) signupVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, signupRejectionStatus(err), passkeys.PublicErrorMessage(err, "signup verify rejected"))
 		return
 	}
+	if auth.PendingApproval {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account": auth.Account, "pendingApproval": true})
+		return
+	}
 	record, err := s.sessions.Create(auth.Account, auth.CredentialID, auth.CredentialLabel)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "session creation failed")
@@ -432,7 +445,7 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "attachment creation failed")
 		return
 	}
-	javaConn, javaReader, javaSession, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, attachmentID, record.ExpiresAt)
+	javaConn, javaReader, javaSession, err := s.java.BeginSession(r.Context(), record.Account, record.CredentialID, record.CredentialLbl, record.ID, attachmentID, record.ExpiresAt, record.Grant())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "java session rejected")
 		return
@@ -453,7 +466,11 @@ func (s *Server) playWS(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	errc := make(chan error, 3)
 	go func() {
-		errc <- proxyBrowserToJava(ctx, wsConn, javaConn, s.cfg.MaxFrameBytes)
+		err := proxyBrowserToJava(ctx, wsConn, javaConn, s.cfg.MaxFrameBytes, func() error {
+			_, err := s.sessions.Touch(record.ID)
+			return err
+		})
+		errc <- err
 		cancel()
 	}()
 	go func() {
@@ -600,7 +617,7 @@ func loadHMACSecret(cfg config.Config) ([]byte, error) {
 	return []byte(secret), nil
 }
 
-func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn net.Conn, maxFrameBytes int64) error {
+func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn net.Conn, maxFrameBytes int64, onActivity ...func() error) error {
 	for {
 		messageType, data, err := wsConn.Read(ctx)
 		if err != nil {
@@ -618,11 +635,29 @@ func proxyBrowserToJava(ctx context.Context, wsConn *websocket.Conn, javaConn ne
 		if isBrowserLocalFrame(data) {
 			continue
 		}
+		if isGatewayControlFrame(data) {
+			return errors.New("browser gateway control frames are not allowed")
+		}
+		if len(onActivity) != 0 && onActivity[0] != nil {
+			if err := onActivity[0](); err != nil {
+				return errWebSocketSessionExpired
+			}
+		}
 		data = append(data, '\n')
 		if _, err := javaConn.Write(data); err != nil {
 			return err
 		}
 	}
+}
+
+func isGatewayControlFrame(data []byte) bool {
+	var envelope struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return false
+	}
+	return strings.HasPrefix(envelope.Type, "gateway_")
 }
 
 func isBrowserLocalFrame(data []byte) bool {
@@ -668,8 +703,14 @@ func (s *Server) keepAliveBrowserWebSocket(ctx context.Context, wsConn *websocke
 			if err != nil {
 				return fmt.Errorf("%w: %v", errWebSocketHeartbeat, err)
 			}
-			if _, err := s.sessions.Touch(sessionID); err != nil {
+			record, err := s.sessions.Check(sessionID)
+			if err != nil {
 				return fmt.Errorf("%w: %v", errWebSocketSessionExpired, err)
+			}
+			if !record.Privileged {
+				if _, err := s.sessions.Touch(sessionID); err != nil {
+					return fmt.Errorf("%w: %v", errWebSocketSessionExpired, err)
+				}
 			}
 		}
 	}

@@ -10,14 +10,22 @@ import (
 
 var ErrNotFound = errors.New("session not found")
 
+const (
+	PrivilegedMaxLifetime = time.Hour
+	PrivilegedIdleTimeout = 15 * time.Minute
+)
+
 type Record struct {
-	ID            string
-	Account       string
-	CredentialID  string
-	CredentialLbl string
-	CreatedAt     time.Time
-	LastSeenAt    time.Time
-	ExpiresAt     time.Time
+	ID              string
+	Account         string
+	CredentialID    string
+	CredentialLbl   string
+	CreatedAt       time.Time
+	LastSeenAt      time.Time
+	ExpiresAt       time.Time
+	Privileged      bool
+	privilegedGrant string
+	idleTTL         time.Duration
 }
 
 type Store struct {
@@ -45,19 +53,36 @@ func (s *Store) SetClock(now func() time.Time) {
 }
 
 func (s *Store) Create(account, credentialID, credentialLabel string) (Record, error) {
+	return s.create(account, credentialID, credentialLabel, "", false)
+}
+
+// CreatePrivileged creates a session with a server-side Java grant and strict
+// lifetime limits. The grant is intentionally not part of any HTTP response.
+func (s *Store) CreatePrivileged(account, credentialID, credentialLabel, grant string) (Record, error) {
+	return s.create(account, credentialID, credentialLabel, grant, true)
+}
+
+func (s *Store) create(account, credentialID, credentialLabel, grant string, privileged bool) (Record, error) {
 	id, err := randomID()
 	if err != nil {
 		return Record{}, err
 	}
 	now := s.now()
+	ttl, idleTTL := s.ttl, s.idleTTL
+	if privileged {
+		ttl, idleTTL = PrivilegedMaxLifetime, PrivilegedIdleTimeout
+	}
 	record := Record{
-		ID:            id,
-		Account:       account,
-		CredentialID:  credentialID,
-		CredentialLbl: credentialLabel,
-		CreatedAt:     now,
-		LastSeenAt:    now,
-		ExpiresAt:     now.Add(s.ttl),
+		ID:              id,
+		Account:         account,
+		CredentialID:    credentialID,
+		CredentialLbl:   credentialLabel,
+		CreatedAt:       now,
+		LastSeenAt:      now,
+		ExpiresAt:       now.Add(ttl),
+		Privileged:      privileged,
+		privilegedGrant: grant,
+		idleTTL:         idleTTL,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -66,10 +91,29 @@ func (s *Store) Create(account, credentialID, credentialLabel string) (Record, e
 	return record, nil
 }
 
+// Grant returns the Java authorization grant for internal session routing.
+func (r Record) Grant() string { return r.privilegedGrant }
+
 func (s *Store) Get(id string) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.touchLocked(id)
+}
+
+// Check validates a session without counting an automatic heartbeat as user
+// activity. Call Touch for meaningful client activity.
+func (s *Store) Check(id string) (Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.records[id]
+	if !ok {
+		return Record{}, ErrNotFound
+	}
+	if s.expired(record, s.now()) {
+		delete(s.records, id)
+		return Record{}, ErrNotFound
+	}
+	return record, nil
 }
 
 func (s *Store) Touch(id string) (Record, error) {
@@ -112,7 +156,11 @@ func (s *Store) pruneExpiredLocked(now time.Time) {
 }
 
 func (s *Store) expired(record Record, now time.Time) bool {
-	return !now.Before(record.ExpiresAt) || now.Sub(record.LastSeenAt) > s.idleTTL
+	idleTTL := record.idleTTL
+	if idleTTL <= 0 {
+		idleTTL = s.idleTTL
+	}
+	return !now.Before(record.ExpiresAt) || now.Sub(record.LastSeenAt) > idleTTL
 }
 
 func minDuration(a, b time.Duration) time.Duration {

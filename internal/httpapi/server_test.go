@@ -318,6 +318,67 @@ func TestLoginVerifyIssuesConfiguredSessionCookie(t *testing.T) {
 	}
 }
 
+func TestPrivilegedLoginKeepsGrantServerSide(t *testing.T) {
+	server := testServer(t)
+	server.cfg.CookieSecure = false
+	const grant = "private-gateway-grant"
+	server.passkeys = fakePasskeyService{loginVerify: passkeys.AuthenticatedCredential{Account: "god", CredentialID: "cred", CredentialLabel: "owner", PrivilegedGrant: grant}}
+	req := httptest.NewRequest(http.MethodPost, "/auth/passkey/login/verify", strings.NewReader(`{"loginId":"login-1","response":{"id":"cred"}}`))
+	req.Header.Set("Origin", config.DefaultPublicOrigin)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), grant) {
+		t.Fatalf("grant leaked in response: %s", rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookie count = %d", len(cookies))
+	}
+	sessionRecord, err := server.sessions.Check(cookies[0].Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionRecord.Grant() != grant || !sessionRecord.Privileged {
+		t.Fatal("privileged grant was not retained server-side")
+	}
+}
+
+func TestPendingApprovalSignupDoesNotIssueSession(t *testing.T) {
+	server := testServer(t)
+	server.passkeys = fakePasskeyService{signupVerify: passkeys.AuthenticatedCredential{Account: "god", PendingApproval: true}}
+	req := httptest.NewRequest(http.MethodPost, "/auth/passkey/signup/verify", strings.NewReader(`{"registrationId":"reg-1","response":{"id":"cred"}}`))
+	req.Header.Set("Origin", config.DefaultPublicOrigin)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"pendingApproval":true`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("pending signup unexpectedly created a session")
+	}
+}
+
+func TestPendingApprovalRegistrationDoesNotIssueSession(t *testing.T) {
+	server := testServer(t)
+	server.passkeys = fakePasskeyService{registrationVerify: passkeys.AuthenticatedCredential{Account: "god", PendingApproval: true}}
+	req := httptest.NewRequest(http.MethodPost, "/auth/passkey/register/verify", strings.NewReader(`{"registrationId":"reg-1","response":{"id":"cred"}}`))
+	req.Header.Set("Origin", config.DefaultPublicOrigin)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"pendingApproval":true`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("pending registration unexpectedly created a session")
+	}
+}
+
 func TestSignupVerifyIssuesSessionCookie(t *testing.T) {
 	server := testServer(t)
 	server.cfg.CookieSecure = false
@@ -581,10 +642,11 @@ func TestPlayWSHeartbeatRefreshesSessionIdleTTL(t *testing.T) {
 }
 
 type fakePasskeyService struct {
-	loginVerify      passkeys.AuthenticatedCredential
-	signupVerify     passkeys.AuthenticatedCredential
-	signupOptionsErr error
-	signupVerifyErr  error
+	loginVerify        passkeys.AuthenticatedCredential
+	registrationVerify passkeys.AuthenticatedCredential
+	signupVerify       passkeys.AuthenticatedCredential
+	signupOptionsErr   error
+	signupVerifyErr    error
 }
 
 func (f fakePasskeyService) LoginOptions(context.Context, passkeys.LoginOptionsRequest) (map[string]any, error) {
@@ -600,7 +662,7 @@ func (f fakePasskeyService) RegistrationOptions(context.Context, passkeys.Regist
 }
 
 func (f fakePasskeyService) RegistrationVerify(context.Context, passkeys.RegistrationVerifyRequest) (passkeys.AuthenticatedCredential, error) {
-	return passkeys.AuthenticatedCredential{}, nil
+	return f.registrationVerify, nil
 }
 
 func (f fakePasskeyService) SignupOptions(context.Context, passkeys.SignupOptionsRequest) (map[string]any, error) {

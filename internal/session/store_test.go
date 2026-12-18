@@ -66,3 +66,43 @@ func TestSessionCreatePrunesExpiredRecords(t *testing.T) {
 		t.Fatal("new session was not stored")
 	}
 }
+
+func TestPrivilegedSessionHasHardIdleAndLifetimeLimits(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := NewStore(24*time.Hour, 24*time.Hour)
+	store.SetClock(func() time.Time { return now })
+	record, err := store.CreatePrivileged("god", "cred", "owner", "secret-grant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !record.Privileged || record.Grant() != "secret-grant" {
+		t.Fatalf("privileged record lost server data: %#v", record)
+	}
+	if !record.ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("expiry = %v, want one hour", record.ExpiresAt)
+	}
+	now = now.Add(14 * time.Minute)
+	if _, err := store.Touch(record.ID); err != nil {
+		t.Fatalf("active use should touch: %v", err)
+	}
+	now = now.Add(16 * time.Minute)
+	if _, err := store.Get(record.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("privileged idle expiry = %v, want ErrNotFound", err)
+	}
+
+	now = time.Unix(2000, 0)
+	record, err = store.CreatePrivileged("god", "cred", "owner", "secret-grant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		now = now.Add(14 * time.Minute)
+		if _, err := store.Touch(record.ID); err != nil {
+			t.Fatalf("session should remain valid before hard cap: %v", err)
+		}
+	}
+	now = now.Add(5 * time.Minute)
+	if _, err := store.Get(record.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("privileged hard expiry = %v, want ErrNotFound", err)
+	}
+}
