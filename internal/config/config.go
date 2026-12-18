@@ -52,6 +52,8 @@ type Config struct {
 	SessionCookieName        string
 	CookieSecure             bool
 	AllowLocalAccountPairing bool
+	AgentEnabled             bool
+	AccountEnabled           bool
 	SessionTTL               time.Duration
 	SessionIdleTTL           time.Duration
 	JavaTimeout              time.Duration
@@ -88,6 +90,14 @@ func FromEnv() (Config, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	agentEnabled, err := getenvBool("INCARNATE_GATEWAY_AGENT_ENABLED", false)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	accountEnabled, err := getenvBool("INCARNATE_GATEWAY_ACCOUNT_ENABLED", false)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	maxBodyBytes, err := getenvInt("INCARNATE_GATEWAY_MAX_BODY_BYTES", int(DefaultMaxBodyBytes))
 	if err != nil {
 		errs = append(errs, err)
@@ -117,6 +127,8 @@ func FromEnv() (Config, error) {
 		SessionCookieName:        getenv("INCARNATE_GATEWAY_SESSION_COOKIE_NAME", DefaultSessionCookieName),
 		CookieSecure:             cookieSecure,
 		AllowLocalAccountPairing: allowLocalAccountPairing,
+		AgentEnabled:             agentEnabled,
+		AccountEnabled:           accountEnabled,
 		SessionTTL:               sessionTTL,
 		SessionIdleTTL:           sessionIdleTTL,
 		JavaTimeout:              javaTimeout,

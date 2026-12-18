@@ -399,3 +399,39 @@ func DecodeBase64URL(value string) ([]byte, error) {
 func EncodeBase64URL(value []byte) string {
 	return base64.RawURLEncoding.EncodeToString(value)
 }
+
+// BeginAgent binds a fresh Java connection before exposing it to a client.
+func (c Client) BeginAgent(ctx context.Context) (net.Conn, *bufio.Reader, json.RawMessage, error) {
+	return c.beginMachine(ctx, "agent")
+}
+
+// BeginAccount binds an account-management session.
+func (c Client) BeginAccount(ctx context.Context) (net.Conn, *bufio.Reader, json.RawMessage, error) {
+	return c.beginMachine(ctx, "account")
+}
+func (c Client) beginMachine(ctx context.Context, kind string) (net.Conn, *bufio.Reader, json.RawMessage, error) {
+	conn, reader, err := c.open(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	fail := func(err error) (net.Conn, *bufio.Reader, json.RawMessage, error) {
+		conn.Close()
+		return nil, nil, nil, err
+	}
+	if err = c.writeSigned(conn, map[string]any{"type": "gateway_" + kind + "_begin"}); err != nil {
+		return fail(err)
+	}
+	var result struct {
+		OK       bool `json:"ok"`
+		Accepted bool `json:"accepted"`
+	}
+	var hello json.RawMessage
+	if err = c.readTypedCapturingHello(reader, "gateway_"+kind+"_result", &result, &hello); err != nil {
+		return fail(err)
+	}
+	if !result.OK || !result.Accepted || len(hello) == 0 {
+		return fail(fmt.Errorf("%w: agent admission rejected or missing hello", ErrProtocol))
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, reader, hello, nil
+}

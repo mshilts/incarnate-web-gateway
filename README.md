@@ -167,3 +167,20 @@ only after Java accepts the session. The gateway does not serve browser files.
 ## Release
 
 `v0.1.0` is the first clean skeleton tag when tests pass.
+
+The machine endpoints `/agent/ws` and `/account/ws` are disabled by default.
+Set `INCARNATE_GATEWAY_AGENT_ENABLED=true` or
+`INCARNATE_GATEWAY_ACCOUNT_ENABLED=true` only with a compatible Java server.
+They reject Origin, Cookie, query strings and request bodies. Each opens a
+signed, class-bound Java connection before upgrade and requires an affirmative
+acknowledgement; Java remains responsible for authentication and authorization.
+Agent sessions negotiate capabilities and authenticate before play. Account
+sessions allow only the scoped key, pairing and recovery operations; recovery
+may start without login and is subject to Java's eligibility checks.
+
+Initial per-process limits are 32 agent connections and 8 account connections,
+20 agent upgrades and 5 account upgrades per client IP per minute, 30 seconds
+for authentication or recovery, 100 frames per second per connection, and the
+configured frame size. Writes have a 10-second deadline and ping every 25
+seconds. These conservative provisional limits require measurement before any
+rollout; proxy address trust must be configured correctly. No release is implied.

@@ -38,12 +38,15 @@ const (
 )
 
 type Server struct {
+	agentSlots                   chan struct{}
+	accountSlots                 chan struct{}
 	cfg                          config.Config
 	origins                      config.OriginAllowlist
 	passkeys                     passkeys.Service
 	java                         javawire.Client
 	sessions                     *session.Store
 	authLimit                    *ratelimit.Limiter
+	accountLimit                 *ratelimit.Limiter
 	audit                        audit.Logger
 	proxies                      []netip.Prefix
 	publicURL                    *url.URL
@@ -91,12 +94,15 @@ func NewServer(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
+		agentSlots:                   make(chan struct{}, 32),
+		accountSlots:                 make(chan struct{}, 8),
 		cfg:                          cfg,
 		origins:                      origins,
 		passkeys:                     passkeyService,
 		java:                         javaClient,
 		sessions:                     session.NewStore(cfg.SessionTTL, cfg.SessionIdleTTL),
 		authLimit:                    ratelimit.New(20, time.Minute),
+		accountLimit:                 ratelimit.New(5, time.Minute),
 		audit:                        audit.New(logger),
 		proxies:                      proxies,
 		publicURL:                    publicURL,
@@ -121,6 +127,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /auth/passkey/signup/verify", s.authPreflight)
 	mux.HandleFunc("POST /auth/passkey/signup/verify", s.signupVerify)
 	mux.HandleFunc("GET /play/ws", s.playWS)
+	if s.cfg.AccountEnabled {
+		mux.HandleFunc("GET /account/ws", s.accountWS)
+	}
+	if s.cfg.AgentEnabled {
+		mux.HandleFunc("GET /agent/ws", s.agentWS)
+	}
 	return s.browserHardening(http.MaxBytesHandler(mux, s.cfg.MaxBodyBytes))
 }
 
