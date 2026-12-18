@@ -40,12 +40,14 @@ const (
 type Server struct {
 	agentSlots                   chan struct{}
 	accountSlots                 chan struct{}
+	machineQuota                 machineQuotas
 	cfg                          config.Config
 	origins                      config.OriginAllowlist
 	passkeys                     passkeys.Service
 	java                         javawire.Client
 	sessions                     *session.Store
 	authLimit                    *ratelimit.Limiter
+	agentLimit                   *ratelimit.Limiter
 	accountLimit                 *ratelimit.Limiter
 	signupLimit                  *ratelimit.Limiter
 	audit                        audit.Logger
@@ -103,6 +105,7 @@ func NewServer(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		java:                         javaClient,
 		sessions:                     session.NewStore(cfg.SessionTTL, cfg.SessionIdleTTL),
 		authLimit:                    ratelimit.New(20, time.Minute),
+		agentLimit:                   ratelimit.New(20, time.Minute),
 		accountLimit:                 ratelimit.New(5, time.Minute),
 		signupLimit:                  ratelimit.New(3, time.Minute),
 		audit:                        audit.New(logger),

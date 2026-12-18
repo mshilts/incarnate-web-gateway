@@ -174,11 +174,13 @@ Set `INCARNATE_GATEWAY_AGENT_ENABLED=true` or
 They reject Origin, Cookie, query strings and request bodies. Each completes the upgrade, then opens a signed, class-bound Java connection
 and requires an affirmative acknowledgement before sending hello; Java remains responsible for authentication and authorization.
 Agent sessions negotiate capabilities and authenticate before play. Account
-sessions allow only the scoped key, pairing and recovery operations; recovery status and veto require signed authentication. Recovery initiation, verification and finalization are not exposed.
+sessions allow only the scoped key, pairing and recovery operations; recovery status and veto require signed authentication. Each account socket permits one operation; adding a key permits its begin and complete messages. Recovery initiation, verification and finalization are not exposed.
 
 Initial per-process limits are 32 agent connections and 8 account connections,
+with at most 8 agent and 2 account connections per client IP,
 20 agent upgrades, 5 account upgrades, and 3 signup attempts per client IP per minute, 30 seconds
-for authentication, 100 frames per second per connection, and the
+for authentication, a 45-second absolute account-session lifetime, a 30-minute
+authenticated agent idle timeout (pings do not extend it), 100 frames per second per connection, and the
 configured frame size, capped at 65,536 bytes for client frames and 64 JSON nesting levels. Writes have a 10-second deadline and ping every 25
 seconds. These conservative provisional limits require measurement before any
 rollout; proxy address trust must be configured correctly. No release is implied.

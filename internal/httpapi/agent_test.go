@@ -205,3 +205,54 @@ func TestAgentNestingBound(t *testing.T) {
 		t.Fatal("accepted excessive nesting")
 	}
 }
+
+func TestMachineQuotasAndIsolation(t *testing.T) {
+	var q machineQuotas
+	for i := 0; i < 8; i++ {
+		if !q.acquire("agent_ws", "192.0.2.1", false) {
+			t.Fatal(i)
+		}
+	}
+	if q.acquire("agent_ws", "192.0.2.1", false) || !q.acquire("agent_ws", "192.0.2.2", false) {
+		t.Fatal("agent quota")
+	}
+	for i := 0; i < 2; i++ {
+		if !q.acquire("account_ws", "192.0.2.1", true) {
+			t.Fatal(i)
+		}
+	}
+	if q.acquire("account_ws", "192.0.2.1", true) {
+		t.Fatal("account quota")
+	}
+	q.release("agent_ws", "192.0.2.1")
+	if !q.acquire("agent_ws", "192.0.2.1", false) {
+		t.Fatal("release")
+	}
+	s := testServer(t)
+	s.cfg.AgentEnabled = true
+	for i := 0; i < 21; i++ {
+		req := httptest.NewRequest("GET", "/agent/ws", nil)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+	}
+	if !s.authLimit.Allow("agent_ws:192.0.2.1") {
+		t.Fatal("machine request consumed browser budget")
+	}
+}
+func TestAccountOneOperation(t *testing.T) {
+	p := agentPhase{state: "account_ready"}
+	if !p.accept("account_keys") || p.accept("account_remove_key") {
+		t.Fatal("multiple operations")
+	}
+	p.state = "account_ready"
+	if !p.accept("account_add_key_begin") || p.accept("account_keys") || !p.accept("account_add_key_complete") || p.accept("account_add_key_complete") {
+		t.Fatal("add key sequence")
+	}
+}
+func TestAgentRejectsInvalidUTF8(t *testing.T) {
+	data := append([]byte(`{"type":"ping","x":"`), 0xff)
+	data = append(data, []byte(`"}`)...)
+	if _, err := strictAgentType(data); err == nil {
+		t.Fatal("accepted invalid UTF-8")
+	}
+}
