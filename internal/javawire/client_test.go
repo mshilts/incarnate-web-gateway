@@ -306,3 +306,26 @@ func TestSignedOwnerAssertionAndSessionHandoff(t *testing.T) {
 		t.Fatal("session signature did not cover grant")
 	}
 }
+
+func TestRecoveryGrantRegistrationRequiresJavaAcceptance(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	for _, tc := range []struct {
+		grant     string
+		pending   bool
+		wantError bool
+	}{
+		{"email.fixture", false, false}, {"owner.fixture", false, true}, {"owner.fixture", true, false},
+	} {
+		client, requests := fakeJavaClient(t, secret, func(req map[string]any) map[string]any {
+			return map[string]any{"type": "gateway_passkey_register_result", "ok": true, "accepted": true, "account": req["account"], "pendingApproval": tc.pending}
+		})
+		_, err := client.RegisterPasskeyWithGrant(context.Background(), "alice", "device", Credential{}, tc.grant)
+		if (err != nil) != tc.wantError {
+			t.Fatalf("grant %s pending %t: %v", tc.grant, tc.pending, err)
+		}
+		request := <-requests
+		if request["enrollmentGrant"] != tc.grant || request["signature"] == nil {
+			t.Fatal("grant not signed and forwarded")
+		}
+	}
+}

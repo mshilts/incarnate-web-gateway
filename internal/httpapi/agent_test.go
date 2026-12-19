@@ -269,3 +269,25 @@ func TestRecoveryPhasesAreSingleUse(t *testing.T) {
 		t.Fatal("invalid enrollment state")
 	}
 }
+
+func TestAccountRecoveryOperationsRequireAuthentication(t *testing.T) {
+	for _, kind := range []string{"account_email_status", "account_email_veto", "account_recovery_email_get", "account_recovery_email_set"} {
+		unauthenticated := agentPhase{state: "account_initial"}
+		if unauthenticated.accept(kind) {
+			t.Fatalf("unauthenticated %s accepted", kind)
+		}
+		authenticated := agentPhase{state: "account_ready"}
+		if !authenticated.accept(kind) || authenticated.accept(kind) {
+			t.Fatalf("%s was not single-use", kind)
+		}
+	}
+}
+
+func TestBrowserOwnerCommandsForwarded(t *testing.T) {
+	for _, kind := range []string{"account_agent_list", "account_agent_invite", "account_agent_revoke", "account_email_status", "account_email_veto"} {
+		actual, err := browserCommandType([]byte(`{"type":"` + kind + `"}`))
+		if err != nil || actual != kind {
+			t.Fatalf("rejected %s: %v", kind, err)
+		}
+	}
+}
