@@ -310,7 +310,7 @@ func uniqueJSON(d *json.Decoder, depth int) error {
 
 func isAccountOperation(kind string) bool {
 	switch kind {
-	case "account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key", "account_recovery_veto", "account_recovery_status", "account_email_status", "account_email_veto", "account_recovery_email_get", "account_recovery_email_set":
+	case "account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key", "account_email_status", "account_email_veto", "account_recovery_email_get", "account_recovery_email_set":
 		return true
 	}
 	return false

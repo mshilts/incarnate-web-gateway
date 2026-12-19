@@ -112,12 +112,12 @@ func TestAgentAdmissionAndAuthentication(t *testing.T) {
 }
 
 func TestAccountOperationAllowlist(t *testing.T) {
-	for _, kind := range []string{"account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key", "account_recovery_veto", "account_recovery_status"} {
+	for _, kind := range []string{"account_keys", "account_pairing_begin", "account_add_key_begin", "account_add_key_complete", "account_remove_key"} {
 		if !isAccountOperation(kind) {
 			t.Fatal(kind)
 		}
 	}
-	for _, kind := range []string{"select_character", "gateway_session_begin", "account_create_begin", "account_recovery_finalize"} {
+	for _, kind := range []string{"select_character", "gateway_session_begin", "account_create_begin", "account_recovery_finalize", "account_recovery_status", "account_recovery_veto"} {
 		if isAccountOperation(kind) {
 			t.Fatal(kind)
 		}
@@ -190,7 +190,7 @@ func TestMachinePhases(t *testing.T) {
 		t.Fatal("play denied")
 	}
 	p.state = "account_initial"
-	if p.accept("account_recovery_status") || p.accept("account_recovery_finalize") {
+	if p.accept("account_recovery_status") || p.accept("account_recovery_veto") || p.accept("account_recovery_finalize") {
 		t.Fatal("unauthenticated recovery accepted")
 	}
 }
