@@ -339,6 +339,10 @@ func (s *Server) registerOptions(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if !s.cfg.AccountEnabled && strings.HasPrefix(strings.TrimSpace(req.PairingToken), "email.") {
+		writeError(w, http.StatusUnauthorized, "registration options rejected")
+		return
+	}
 	if req.PairingToken == "" || req.Label == "" {
 		writeError(w, http.StatusBadRequest, "pairingToken and label are required")
 		return

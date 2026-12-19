@@ -160,6 +160,12 @@ func TestSecurityHTTPAuthRejectsSchemaConfusion(t *testing.T) {
 			want:  http.StatusBadRequest,
 		},
 		{
+			name:  "register-options-recovery-disabled",
+			route: securityRoute{method: http.MethodPost, path: "/auth/passkey/register/options"},
+			body:  `{"pairingToken":" email.fixture","label":"replacement"}`,
+			want:  http.StatusUnauthorized,
+		},
+		{
 			name:  "register-options-missing-label",
 			route: securityRoute{method: http.MethodPost, path: "/auth/passkey/register/options"},
 			body:  `{"pairingToken":"pair"}`,

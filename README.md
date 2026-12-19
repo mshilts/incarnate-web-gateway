@@ -186,3 +186,10 @@ seconds. These conservative provisional limits require measurement before any
 rollout; proxy address trust must be configured correctly. No release is implied.
 
 Machine upgrades complete before Java is dialed. A Java admission failure therefore closes the upgraded socket without sending hello. Machine route events record route, duration and redacted reason only; limit buckets are capped at 16,384 per limiter.
+
+Account access also gates POST `/api/recovery/request`, POST `/api/recovery/verify`
+and passkey registration with an email ticket. Anonymous account sockets accept
+a single recovery request, verification or key enrollment ceremony. Signed
+owner operations can grant character access and cancel recovery. A pairing
+invite grants limited play. A recovery ticket replaces owner credentials after
+Java enforces the hold. Keep request bodies, codes and tickets out of logs.
