@@ -256,3 +256,16 @@ func TestAgentRejectsInvalidUTF8(t *testing.T) {
 		t.Fatal("accepted invalid UTF-8")
 	}
 }
+
+func TestRecoveryPhasesAreSingleUse(t *testing.T) {
+	for _, kind := range []string{"account_email_request", "account_email_verify"} {
+		p := agentPhase{state: "account_initial"}
+		if !p.accept(kind) || p.accept(kind) || p.accept("auth_begin") {
+			t.Fatal("recovery phase not single use", kind)
+		}
+	}
+	p := agentPhase{state: "account_initial"}
+	if !p.accept("account_enroll_begin") || p.accept("account_email_verify") || !p.accept("account_enroll_complete") || p.accept("account_enroll_complete") {
+		t.Fatal("invalid enrollment state")
+	}
+}

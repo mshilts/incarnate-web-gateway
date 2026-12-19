@@ -134,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /play/ws", s.playWS)
 	if s.cfg.AccountEnabled {
 		mux.HandleFunc("GET /account/ws", s.accountWS)
+		mux.HandleFunc("POST /api/recovery/request", s.recoveryRequest)
+		mux.HandleFunc("POST /api/recovery/verify", s.recoveryVerify)
 	}
 	if s.cfg.AgentEnabled {
 		mux.HandleFunc("GET /agent/ws", s.agentWS)

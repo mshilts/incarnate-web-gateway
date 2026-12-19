@@ -167,7 +167,7 @@ func (c Client) RegisterPasskeyWithGrant(ctx context.Context, account, label str
 	if result.Account != "" && result.Account != account {
 		return RegisterResult{}, fmt.Errorf("%w: register account mismatch", ErrProtocol)
 	}
-	if grant != "" && !result.PendingApproval {
+	if grant != "" && !strings.HasPrefix(grant, "email.") && !result.PendingApproval {
 		return RegisterResult{}, fmt.Errorf("%w: enrollment approval missing", ErrProtocol)
 	}
 	return result, nil

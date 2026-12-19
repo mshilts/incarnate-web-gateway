@@ -407,7 +407,7 @@ func (s *WebAuthnService) finishRegistration(ctx context.Context, registrationID
 	} else if _, err := s.java.RegisterPasskeyWithGrant(ctx, ceremony.Account, ceremony.Label, record, ceremony.EnrollmentGrant); err != nil {
 		return AuthenticatedCredential{}, err
 	}
-	return AuthenticatedCredential{Account: ceremony.Account, CredentialID: record.CredentialID, CredentialLabel: ceremony.Label, PendingApproval: ceremony.EnrollmentGrant != ""}, nil
+	return AuthenticatedCredential{Account: ceremony.Account, CredentialID: record.CredentialID, CredentialLabel: ceremony.Label, PendingApproval: ceremony.EnrollmentGrant != "" && !strings.HasPrefix(ceremony.EnrollmentGrant, "email.")}, nil
 }
 
 func assertionParts(raw json.RawMessage) map[string]string {

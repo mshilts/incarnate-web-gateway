@@ -320,11 +320,24 @@ func isAccountOperation(kind string) bool {
 func (p *agentPhase) accept(kind string) bool {
 	switch p.state {
 	case "account_initial":
+		if kind == "account_email_request" || kind == "account_email_verify" {
+			p.state = "account_done"
+			return true
+		}
+		if kind == "account_enroll_begin" {
+			p.state = "account_enroll"
+			return true
+		}
 		if kind == "auth_begin" {
 			p.state = "account_login"
 			return true
 		}
 
+	case "account_enroll":
+		if kind == "account_enroll_complete" {
+			p.state = "account_done"
+			return true
+		}
 	case "account_login":
 		if kind == "auth_complete" {
 			p.state = "account_result"
